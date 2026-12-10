@@ -29,6 +29,7 @@ from buddhi.scripts.receipts import (
 from buddhi.scripts.receipts import (
     selftest as receipts_selftest,
 )
+from buddhi.scripts.ste_lint import main as ste_lint_main
 from buddhi.scripts.verify_a11y import (
     run_checks as run_verify_a11y_checks,
 )
@@ -402,6 +403,62 @@ def receipts_cmd(
                 err_console.print(f"  {f.file}:{f.line}:{f.column} - {f.reason}")
 
     exit_code = 0 if all_passed else 1
+    raise typer.Exit(code=exit_code)
+
+
+@scripts_app.command(name="ste-lint")
+def ste_lint_cmd(
+    paths: Annotated[
+        list[str] | None,
+        typer.Argument(help="Files to lint. Reads stdin when omitted."),
+    ] = None,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Print findings as JSON."),
+    ] = False,
+    baseline: Annotated[
+        int,
+        typer.Option(
+            "--baseline",
+            help="Pass unless hard violations exceed N (default 0).",
+        ),
+    ] = 0,
+    disable: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--disable",
+            help="Comma-separated rule IDs to silence; may be repeated.",
+        ),
+    ] = None,
+    selftest: Annotated[
+        bool,
+        typer.Option("--selftest", help="Run built-in self-tests."),
+    ] = False,
+    self_test_flag: Annotated[
+        bool,
+        typer.Option("--self-test", help="Run built-in self-tests (alias)."),
+    ] = False,
+) -> None:
+    """Lint prose against ASD-STE100 structural rules."""
+    argv: list[str] = []
+    if selftest or self_test_flag:
+        argv.append("--selftest")
+    else:
+        if paths:
+            argv.extend(paths)
+        if as_json:
+            argv.append("--json")
+        if baseline != 0:
+            argv.extend(["--baseline", str(baseline)])
+        for rule_group in disable or []:
+            argv.extend(["--disable", rule_group])
+
+    try:
+        exit_code = ste_lint_main(argv)
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else 2
+        raise typer.Exit(code=code) from exc
+
     raise typer.Exit(code=exit_code)
 
 

@@ -1,6 +1,6 @@
 ---
 name: quick-plan
-description: Orchestrate a lightweight implementation plan for a full-stack request by classifying which domains it touches, dispatching only the relevant specialist agents in parallel, and synthesizing their findings into one plan grounded in the actual codebase. Use when planning non-SDD changes with /quick-plan.
+description: Build a lightweight implementation plan for a full-stack request. Classify touched domains, dispatch relevant specialist agents in parallel, and combine their findings into one grounded plan. Use when planning non-SDD changes with /quick-plan.
 version: 1.0.0
 requires_agents: frontend-specialist, backend-specialist, database-specialist, testing-specialist, security-specialist, deployment-specialist, git-specialist, terminal-runner
 requires_skills: okf-context, system-design
@@ -11,49 +11,38 @@ artifact_outputs: implementation-plan
 
 $ARGUMENTS
 
-No code writing in this skill — only plan generation. Produce a single
-implementation plan grounded in this codebase's actual structure, not generic
-advice.
+Do not write code in this skill. Only produce a plan. Write one implementation
+plan grounded in this codebase's actual structure, not generic advice.
 
 ## Steps
 
-1. **Update code graph & refresh context**: Run `buddhi generate` via the `terminal-runner`
-   agent so `.buddhi/graphs/tree-graph.db` and `tree-graph.json` reflect the current source tree,
-   then run `buddhi docs plan` so `.buddhi/docs-plan.json` is updated.
-2. Read `.buddhi/docs/index.md` and query the code graph using Buddhi MCP tools
-   (`buddhi_search`, `buddhi_read`, see the `okf-context` skill) or `.buddhi/graphs/tree-graph.db` /
-   `tree-graph.json` for the subsystem(s) the request touches. Do not start from raw source.
-3. Ask clarifying questions one at a time — purpose, constraints, success
-   criteria — until the request is well-scoped. For each question, propose a
-   concrete suggested answer grounded in what step 2's docs/graph lookup
-   found (e.g. "Looks like this touches the `auth` module via
-   `src/auth/session.py` — assuming session-based auth, not JWT. Correct?")
-   so the user can confirm with one word instead of answering from a blank
-   page. If nothing in the codebase supports a specific guess, ask openly
-   rather than inventing one. Stop and wait for the answer between
-   questions; do not batch them.
-4. Classify which domains the request actually touches: frontend, backend,
-   database, testing, security, deployment, git. Dispatch **only** the
-   specialist agents for those domains, in parallel. Give each one concrete
-   context (file paths, relevant OKF docs, relevant graph nodes) — never
-   "based on the request, figure it out yourself."
-5. Each dispatched specialist returns a plan section grounded in real
-   file:line references from the graph/docs it was given, not boilerplate
-   checklist advice.
-6. Synthesize the specialists' sections into one implementation plan: ordered
-   steps, files to be touched, and a testing/verification section (always
-   include this even if `testing-specialist` wasn't dispatched, using
-   whatever specialists were involved). If the request involves a nontrivial
-   architecture/trade-off decision (a new service/module boundary, a storage
-   choice, sync-vs-async, introducing a new dependency or pattern — see the
-   `system-design` skill's `when_to_use`), apply the `system-design` skill
-   before finalizing that section, rather than picking an approach silently.
-7. Write the synthesized plan to `.buddhi/plans/{slug}.md` — lowercase,
-   hyphen-separated, at most 30 characters, derived from the request (e.g.
-   "add dark mode feature" -> `.buddhi/plans/dark-mode.md`), creating
-   `.buddhi/plans/` if it doesn't exist yet. This keeps plan artifacts out of
-   the project root and grouped with buddhi's other generated state
-   (`.buddhi/docs/`, `.buddhi/graphs/`), durable and reviewable outside chat.
-   Present the plan and its file path, and wait for explicit approval before
-   any implementation begins.
-
+1. **Update code graph and refresh context**: Run `buddhi generate` via `terminal-runner`
+   so `.buddhi/graphs/tree-graph.db` and `tree-graph.json` match the current source tree.
+   Then run `buddhi docs plan` so `.buddhi/docs-plan.json` stays current.
+2. Read `.buddhi/docs/index.md` and query the code graph with Buddhi MCP tools
+   (`buddhi_search`, `buddhi_read`, see the `okf-context` skill). You can also query
+   `.buddhi/graphs/tree-graph.db` or `tree-graph.json` for the touched subsystems.
+   Do not start from raw source.
+3. Ask clarifying questions one at a time on purpose, constraints, and success
+   criteria until the request is clear. For each question, propose a concrete answer
+   grounded in step 2's lookup (for example, `"This touches the auth module via
+   src/auth/session.py, so I assume session-based auth rather than JWT. Correct?"`).
+   This lets the user answer with one word instead of starting from a blank page.
+   If the codebase does not support a guess, ask openly instead of inventing one.
+   Stop and wait for each answer before asking the next. Do not batch questions.
+4. Classify which domains the request touches: frontend, backend, database, testing,
+   security, deployment, or git. Dispatch **only** the specialist agents for those
+   domains in parallel. Give each agent concrete context (file paths, OKF docs, and
+   graph nodes) rather than asking it to explore on its own.
+5. Each dispatched specialist returns a plan section grounded in real `file:line`
+   references from the graph or docs, not generic checklist advice.
+6. Combine the specialist sections into one implementation plan: ordered steps,
+   target files, and a testing and verification section. Always include verification
+   even if `testing-specialist` did not run, using the active specialists. If the
+   request involves a nontrivial architecture or trade-off decision (see `system-design`),
+   apply `system-design` before finalizing that section.
+7. Write the final plan to `.buddhi/plans/{slug}.md` (lowercase, hyphen-separated,
+   at most 30 characters, such as `.buddhi/plans/dark-mode.md`). Create `.buddhi/plans/`
+   if it does not exist. This keeps plan artifacts out of the project root and next
+   to `.buddhi/docs/` and `.buddhi/graphs/`. Present the plan and its file path, and
+   wait for explicit approval before any implementation starts.

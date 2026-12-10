@@ -1,54 +1,32 @@
 ---
 name: ratchet-files
-description: Ratchet source file size so every file stays small enough for an agent to read whole: find every file over a token budget, split oversized files by concept, and set up the pre-commit ratchet that stops them from growing. Use when a commit is blocked because a file is over the size budget, when asked to find or split oversized/long/god files, when a file you need to change is too large to read in one pass, or when asked to add a file-size limit or hook to a repository.
+description: Ratchet source file size so every file stays small enough for an agent to read whole. Find files over a token budget, split oversized files by concept, and set up the pre-commit ratchet. Use when a commit blocks on file size, when splitting long files, or when adding a file-size hook.
 ---
 
 # Ratchet Files
 
-A source file is over budget when it is past what an agent can read in one
-pass (8,000 tokens, counted as bytes / 4, unless the repository sets
-another). [`buddhi scripts check-file-size`](scripts/buddhi scripts check-file-size) owns
-what counts as source, the budget, the ratchet, and the split rules; run it
-with `--help` before anything else.
+A source file exceeds budget when it passes one-pass reading limits (8,000 tokens, or bytes / 4, unless the repo sets another cap). [`buddhi scripts check-file-size`](scripts/buddhi scripts check-file-size) owns what counts as source, the budget, the ratchet, and the split rules. Run it with `--help` before anything else.
 
 ## Splitting
 
-1. Run the script with `--all` from the repository root, passing the
-   repository's `--max-tokens` if its hook sets one. Its list is the backlog.
-2. Pick the files to split: the one blocking the work in front of you, or
-   with no blocker, the largest ones a change is about to touch.
-3. Split each one by the rules the script prints. A seam is a concept the
-   file already owns, not a line count; when
-   [refactor-clean](../refactor-clean/SKILL.md) is installed, use it to find
-   them.
-4. Prove the split changed no behaviour with the repository's own checks,
-   and commit it alone, before the change that needed the room.
+1. Run the script with `--all` from the repository root, passing the repository `--max-tokens` if its hook sets one. Its list is the backlog.
+2. Pick the files to split: the file blocking your active work, or the largest files your change will touch.
+3. Split each file by the rules the script prints. A seam is a concept the file already owns, not a line count. Use [refactor-clean](../refactor-clean/SKILL.md) to find seams when available.
+4. Prove the split changed no behavior with repository checks, and commit it alone before the feature change.
 
-A file whose every split would cost more than it saves (one table or state
-machine that only reads whole) may opt out instead. Put
-`@ratchet-files-ignore` in a comment within its first 10 lines, in the
-file's own comment syntax, followed by why splitting fails:
+A file whose split would cost more than it saves (one table or state machine that only reads whole) may opt out instead. Put `@ratchet-files-ignore` in a comment within its first 10 lines, in the file's own comment syntax, followed by why splitting fails:
 
 ```js
 // @ratchet-files-ignore: one opcode table; split, each half reads without the other.
 ```
 
-The check then skips the file entirely, even as it grows, so opt out only
-after looking for a seam and finding none worth its cost, never to get past a
-refusal. Tell the user each file you opt out and why. `--all` counts
-opted-out files so they stay visible.
+The check then skips the file completely, even as it grows. Opt out only after looking for a seam and finding none worth its cost, never to bypass a refusal. Tell the user each file you opt out and why. `--all` counts opted-out files so they stay visible.
 
-Done when every file you picked is under budget in its own commit, the
-behaviour checks pass, and `--all` no longer lists those files.
+Done when every selected file sits under budget in its own commit, behavior checks pass, and `--all` omits those files.
 
 ## Setting up the ratchet
 
-Never install the hook without the user's explicit yes, even when they asked
-to set up the repository. Installing it freezes every file already over
-budget, so audit first and leave the repository untouched while you do:
+Never install the hook without explicit user approval, even when asked to set up the repository. Installing it freezes every file already over budget, so audit first while leaving the repository untouched:
 
 1. Run `buddhi scripts check-file-size --all` from the repository root.
-2. Ask once, with everything the user is agreeing to: how many files the hook
-   would freeze and which are largest, leaving out generated or vendored ones
-   you will mark below (name those); the budget, 8,000 tokens unless they want
-   another; and which pre-commit runner you will wire it into.
+2. Ask once with every approval detail: how many files the hook freezes, the largest files (excluding generated or vendored files), and the token budget. Default the budget to 8,000 unless changed, and name which pre-commit runner will run the hook.

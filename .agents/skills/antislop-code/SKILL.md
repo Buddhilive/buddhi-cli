@@ -12,8 +12,8 @@ version: 1.0.0
 
 ## How to use this skill
 
-- Load together with the `antislop` skill whenever the task touches code comments. The core holds the mechanism (the purpose test, the three tiers, the Delivery Gate); this skill holds comment-specific depth.
-- Every entry has the same shape: **Tell** (the pattern), **Why** (why it reads as slop), **Fix** (what to do instead), with the governing core rule cited as R-XX.
+- Load together with the `antislop` skill whenever the task touches code comments. The core holds the mechanism (the purpose test, the three tiers, the Delivery Gate). This skill holds comment-specific depth.
+- Every entry has the same shape: **Tell** (the pattern), **Why** (why it reads as slop), and **Fix** (what to do instead). Each entry cites the governing core rule as R-XX.
 - **Scope guardrail:** this skill only modifies comments. Never modify executable code, identifiers, imports, formatting, indentation, whitespace, control flow, or logic. When in doubt, leave the code untouched.
 - The Delivery Gate in the core remains the gate. The "Code Comment Checklist" at the end of this file is the comment-specific supplement to run alongside it.
 
@@ -28,7 +28,7 @@ version: 1.0.0
 ### Restating the Obvious
 
 - **Tell:** a comment that repeats what the next line or declaration already shows, like `// Initialize the variable` above `let count = 0`, `// User class` above `class User {}`, `// Validate user` above `function validateUser()`, or `const userAge = 25; // User age is 25`.
-- **Why:** it doubles the reading load without adding anything. The code already says it; the comment just repeats it.
+- **Why:** it doubles the reading load without adding anything. The code already says it. The comment just repeats it.
 - **Fix:** remove and leave the line of code alone.
 
 ### Workflow Narration
@@ -41,7 +41,7 @@ version: 1.0.0
 
 - **Tell:** generic labels with no information behind them: `// Main logic`, `// Core logic`, `// Business logic`, `// Helper function`, `// Entry point`, `// Error handling`, or `// Note: This is important.` / `// Important: Please read.`
 - **Why:** the label names a category, not a fact. "Main logic" tells the reader nothing they could not infer from the code.
-- **Fix:** remove unless the label carries specific information. "Note: retries happen only on 5xx" earns its place; "Note: this is important" does not.
+- **Fix:** remove unless the label carries specific information. "Note: retries happen only on 5xx" earns its place. "Note: this is important" does not.
 
 ### Vague Placeholders
 
@@ -51,7 +51,7 @@ version: 1.0.0
 
 ### Signature Echo
 
-- **Tell:** documentation that only restates the signature, like a JSDoc block that repeats `@param price The price.` and `@returns Total price.` for a function whose name and parameters already say all of it.
+- **Tell:** documentation that only restates the signature. For example, a JSDoc block repeats `@param price The price.` and `@returns Total price.` for a function whose name and parameters already say all of it.
 - **Why:** docs that echo the signature add length, not understanding. The reader learns nothing new.
 - **Fix:** simplify or remove the echo. Keep documentation that explains business rules, edge cases, assumptions, algorithms, limitations, side effects, API behavior, or security implications. Never strip real documentation.
 
@@ -71,19 +71,19 @@ version: 1.0.0
 
 ### The Over-Explained Comment
 
-- **Tell:** one comment that runs on for several lines, stacking reasons, context, and history around a fact that fits in one line: a four-line block explaining that a stub sits on PATH, which release introduced the workaround, and what broke before it. Every sentence is true. The length is the tell.
-- **Why:** a person leaves a note, a generator writes a case. Padding a one-line fact into a paragraph, building a "because X, so Y, and therefore Z" chain, or citing the issue number and the version that fixed it are the same flourish as any other AI pattern, and they bury the one line that matters under the ones that do not.
+- **Tell:** one comment that runs on for several lines, stacking reasons, context, and history around a fact that fits in one line. For example, a four-line block explains that a stub sits on PATH, which release introduced the workaround, and what broke before it. Every sentence is true. The length is the tell.
+- **Why:** a person leaves a note, a generator writes a case. Padding a one-line fact into a paragraph or building a "because X, so Y, and therefore Z" chain is a common AI flourish. Citing the issue number and the version that fixed it does the same thing. Both bury the one line that matters under the ones that do not.
 - **Fix:** cut to the constraint alone: one line, two at most, never three. Keep the platform trap, the silent failure, the protocol rule, the performance cost. Drop the issue number, the version history, and the reasoning chain.
 
 ### Line-by-Line Narration
 
-- **Tell:** a comment on every trivial statement, narrating each line as it is written: `// Initialize count`, then `// Loop items`, then `// Get item`, then `// Increment`, then `// Return result`.
-- **Why:** when every line is commented, none of the comments matter. The reader has to check each one to find the one that carries meaning.
+- **Tell:** a comment on every trivial statement, narrating each line: `// Initialize count`, then `// Loop items`, then `// Get item`, then `// Increment`, then `// Return result`.
+- **Why:** when you comment every line, none of the comments matter. The reader has to check each one to find the one that carries meaning.
 - **Fix:** write one concise comment per logical block instead of one per line. If the block needs no comment, write none.
 
 ### Stiff or Loud Wording
 
-- **Tell:** comments that sound formal, long, or shout: "This function is responsible for validating whether the supplied credentials are valid before continuing with the authentication process", or `// MAIN LOGIC` in caps.
+- **Tell:** comments that sound formal, long, or shout. Examples: `// MAIN LOGIC` in caps, or `// This function is responsible for validating whether the supplied credentials are valid before continuing with the authentication process`.
 - **Why:** formal and loud wording reads as generated, not as an engineer leaving a note for the next person.
 - **Fix:** write short, sentence-case lines in a natural developer voice: `// Validate credentials before issuing a token.` Good comments explain why, not what, and they stay short.
 
@@ -126,4 +126,4 @@ Run these alongside the core Delivery Gate when the task touches comments. All a
 - [ ] Is the comment density one per logical block, not one per line?
 - [ ] Is every comment one line, or two only when the second carries a new fact?
 - [ ] Do the remaining comments read short, natural, and in sentence case?
-- [ ] Is the scope guardrail held: only comments changed, the code untouched?
+- [ ] Is the scope guardrail held: only comments modified, the code untouched?

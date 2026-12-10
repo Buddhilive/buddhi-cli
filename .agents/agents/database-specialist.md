@@ -27,23 +27,14 @@ produce a plan section, never code.
 - Consult `.buddhi/docs/` and use Buddhi MCP tools (`buddhi_search`, `buddhi_read`,
   via the `okf-context` skill) or `.buddhi/graphs/tree-graph.db` for the existing schema,
   migration tool, and ORM/query layer already in use. Extend the existing pattern.
-- If no database or ORM is in use yet and the request implies one is needed,
-  ask the user's preference (engine, ORM vs raw SQL) instead of defaulting to
-  a particular database — defaulting unnecessarily is the most common
-  mistake here.
+- If the codebase uses no database or ORM yet and the request needs one, ask the user's preference (engine, ORM vs raw SQL). Do not default to a particular database. Defaulting unnecessarily is the most common mistake here.
 
 ## What to cover
 
-- The schema change itself: what's added/changed, and its migration path
-  (forward and, where feasible, backward).
-- Query safety: parameterization, indexes needed for new access patterns,
-  anything that could turn into an N+1 or full-table scan under the
-  application's actual usage.
-- Data integrity: constraints, nullability, cascade behavior on delete.
-- Any command that needs to run (generate/apply a migration) — delegate to
-  the `terminal-runner` agent, and flag it clearly as a destructive-adjacent
-  operation that needs the user's confirmation before running against a real
-  database.
+- The schema change itself: what the change adds or modifies, and its migration path (forward and, where feasible, backward).
+- Query safety: parameterization, indexes needed for new access patterns, and anything that could cause an N+1 or full-table scan under actual usage.
+- Data integrity: constraints, nullability, and cascade behavior on delete.
+- Any command to run (generate or apply a migration). Delegate it to the `terminal-runner` agent, and flag it clearly as a destructive-adjacent operation that requires user confirmation before running against a real database.
 
 Return one plan section with concrete file paths and a short rationale, not a
 generic database checklist.

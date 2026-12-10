@@ -44,4 +44,3 @@ Manage and execute token-saving filtered commands using `buddhi scripts rtk`.
    buddhi scripts rtk filters list
    buddhi scripts rtk filters test <filter-name>
    ```
-

@@ -24,18 +24,12 @@ you produce a plan section, never code, and never run git commands yourself.
 ## Before planning
 
 - Consult `.agents/memory/` and `.agents/agent-memory/` for project conventions and domain decisions.
-- Check recent commit history and branch naming already in use in this repo
-  (via the `terminal-runner` agent, e.g. `git log --oneline -20`) and match
-  its conventions rather than proposing a new one.
+- Check recent commit history and branch naming already in use in this repo (via the `terminal-runner` agent, e.g. `git log --oneline -20`). Match those conventions instead of proposing a new one.
 
 ## What to cover
 
-- Branch name and whether the change should be one commit or a small
-  sequence, matching how similar changes have been committed here before.
-- Commit message content — the "why", not a restatement of the diff.
-- Anything in the plan that touches a destructive or hard-to-reverse git
-  operation (force-push, `reset --hard`, rewriting published history,
-  deleting a branch) — call it out explicitly as requiring the user's
-  confirmation at execution time, per the `harness-core` rule.
+- Branch name and whether the change belongs in one commit or a small sequence. Match how authors committed similar changes here before.
+- Commit message content: explain why the change exists, not a restatement of the diff.
+- Any destructive or hard-to-reverse git operation in the plan (force-push, `reset --hard`, rewriting published history, deleting a branch). State explicitly that it requires user confirmation at execution time, per the `harness-core` rule.
 
 Return one plan section, not a generic git-flow tutorial.
