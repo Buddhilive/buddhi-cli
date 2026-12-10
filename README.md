@@ -29,6 +29,7 @@ The idea: point Buddhi AI CLI at a project, and it gives Antigravity:
 - An **OKF v0.2 & Claude Code Memory Layer** providing structured, budget-bounded per-project memory (`buddhi memory`), automatic legacy migration, and SDD integration.
 - An **A11Y.md Accessibility System** providing an always-on rule (`a11y.md`), 31 component pattern guides (`guide-*.md`), governance templates (`REPORT.md`, `EXCEPTIONS.md`, `A11Y-DECISIONS.md`), static gate auditing (`buddhi scripts verify-a11y`), and SDD memory promotion.
 - An **Anti-Slop Filter Suite** (`antislop`, `antislop-ui`, `antislop-copywriting`, `antislop-human`, `antislop-layoutmobile`, `antislop-code`) preventing generic AI slop in UI, text, and code comments.
+- An **ASD-STE100 Controlled-Language System** (`asd-ste100` skill, `asd-ste100.md` rule, and `buddhi scripts ste-lint`) enforcing structural clarity in agent-facing prose, rules, skills, and technical docs.
 - An **RTK Token-Saving Output Compression Engine** (`buddhi scripts rtk`) reducing LLM token consumption by 60–90% on dev commands (Git, Pytest, Ruff, Mypy, UV, Cargo, NPM, Docker, etc.) via declarative filters, an automatic Antigravity `PreToolUse` hook, error line retention, and auditable failure logs.
 - A full **Spec-Driven Development (SDD)** lifecycle:
   1. `/specify` — Scaffold feature branch and refine `spec.md` with prioritized, testable user stories.
@@ -94,7 +95,7 @@ buddhi graph stats
 ### `buddhi init` — full setup (recommended)
 
 ```sh
-buddhi init [path]
+buddhi init [path] [--exclude] [--exclude-all]
 ```
 
 Scans `path` (defaults to the current directory), builds the code graph,
@@ -119,9 +120,19 @@ Writes:
 
 A `.buddhi/.gitignore` (ignoring `graphs/` and `docs/`) is created on first
 run so generated artifacts don't get committed to your project's own repo.
+Pass `--exclude` to add `.buddhi/` to `.git/info/exclude`, or `--exclude-all`
+to exclude both `.buddhi/` and `.agents/` locally without changing `.gitignore`.
 
 Next step printed at the end: open the project in Antigravity, run
 `/document-codebase`, and start a feature with `/specify`.
+
+### `buddhi update` — update managed harness files
+
+```sh
+buddhi update [path] [--yes|-y]
+```
+
+Updates Buddhi-managed skills, rules, agents, hooks, and templates under `.agents/`. Preserves `.agents/memory/`, `AGENTS.md`, `.agents/mcp_config.json`, and any custom user files. Prompts before overwriting unless you pass `--yes` (`-y`).
 
 ### `buddhi mcp` — Model Context Protocol server
 
@@ -227,6 +238,7 @@ Run standalone developer utilities:
 - `buddhi scripts contrast <color_a> <color_b>` — Check WCAG 2.x contrast ratio between two colors (hex codes or `black`/`white`). Exits with code 0 only when both normal (4.5:1) and large (3:1) text pass. Also supports `--bg <bg> --fg <fg>...` for multi-pair checking, `--css <file>` for stylesheet triage, and strictness profiles (`--profile standard|shield|launchpad`).
 - `buddhi scripts contrast --selftest` — Recompute and verify the reference contrast table against the WCAG formula.
 - `buddhi scripts verify-a11y [project_dir] [--src <dir>] [--report-dir <dir>] [--warn-only] [--selftest]` — Run the A11Y.md static gate to verify artifacts, freshness, contrast math, and 11 source anti-patterns.
+- `buddhi scripts ste-lint [paths...] [--json] [--baseline N] [--disable RULE_ID] [--selftest]` — Lint prose against ASD-STE100 structural rules (reads stdin when you omit paths).
 - `buddhi scripts antislop-mode [during|after|ask]` — View or set the global anti-slop usage mode in the platform configuration file (`%APPDATA%\antislop\settings.json` on Windows, `~/.config/antislop/settings.json` on macOS/Linux).
 - `buddhi scripts check-file-size --all [--max-tokens N]` — Check and ratchet source file sizes against token budget (default 8,000 tokens / 32 KB).
 - `buddhi scripts visual-parity-diff [--candidate-dir DIR] [--reference-dir DIR] [--out-dir DIR]` — Compute solo scene metrics or reference-vs-candidate parity diffing with 8 diagnostic PNG artifacts.
@@ -267,6 +279,7 @@ Run standalone developer utilities:
   - **`antislop-human`** — Accessibility and human factors filter: WCAG contrast compliance, keyboard nav, focus indicators, touch targets.
   - **`antislop-layoutmobile`** — Mobile & responsive layout filter: reflow, fluid grids, tap targets, zoom resilience.
   - **`antislop-code`** — Code comment hygiene filter: eliminates redundant or noisy AI-generated comments.
+  - **`asd-ste100`** — Controlled-language skill applying ASD-STE100 structural clarity rules (strict mode for agent-facing prose and error messages, STE-flavored mode for skills, rules, and technical docs).
   - **Software Factory Skills Suite** (adapted from `dzhng/skills`):
     - *Discovery & Research*: **`/explore-unknowns`** (4-quadrant unknown walk), **`/auto-research`** (progressive hypothesis testing).
     - *Implementation, Refactoring & Testing*: **`refactor-clean`** (clean structural refactoring), **`write-tests`** (behavioral tests), **`audit-tests`** (test boundary mapping), **`audit-performance`** (bounded-work runtime checks), **`ratchet-files`** (file size budget), **`write-docs`** (principles and pointers), **`marketing-pages`** (marketing site architecture).
@@ -280,9 +293,12 @@ Run standalone developer utilities:
   `security-specialist`, `deployment-specialist`, `git-specialist`) dispatched
   in parallel by `/spec-plan` and `/quick-plan`, plus `terminal-runner` for delegated shell/build/test
   execution.
-- **`rules/`** — Always-on conventions: consult `.buddhi/docs/` and Buddhi MCP code graph
-  tools before raw source (`okf-docs.md`), require confirmation before destructive commands
-  and preserve conventions (`harness-core.md`), enforce accessibility invariants (`a11y.md`), and enforce the anti-slop design filter (`antislop.md`).
+- **`rules/`** — Always-on conventions:
+  - `okf-docs.md`: Consult `.buddhi/docs/` and Buddhi MCP code graph tools before reading raw source.
+  - `harness-core.md`: Require confirmation before destructive commands and preserve project conventions.
+  - `a11y.md`: Enforce accessibility invariants.
+  - `antislop.md`: Enforce the anti-slop design filter.
+  - `asd-ste100.md`: Apply ASD-STE100 clarity rules to agent-facing prose and docs.
 - **`hooks.json`** / **`hooks/guard_destructive.py`** — A `PreToolUse`
   hook that mechanically denies destructive commands (force-push,
   `reset --hard`, `DROP`/`TRUNCATE`, disk-format commands, etc.) as a
@@ -363,6 +379,8 @@ file, and the `pypi` environment.
 ## Acknowledgments
 
 The `anti-slop` filter suite and contrast-checking scripts are adapted from [anti-slop](https://github.com/miqdadbadjuber/anti-slop) by Miqdad Badjuber (MIT License).
+
+This project adapts the ASD-STE100 controlled-language skill and linter from [asd-ste100-skill](https://github.com/danyuchn/asd-ste100-skill) (MIT License).
 
 The software factory agent skills, visual diffing, and critique verification scripts are adapted from [dzhng/skills](https://github.com/dzhng/skills) by David Zhang (MIT License), with sub-attributions to Matt Pocock, Thariq, wheresryan22, and helloianneo.
 
