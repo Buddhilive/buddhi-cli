@@ -331,3 +331,50 @@ def test_init_displays_ascii_banner_and_summary_presentation(tmp_path: Path) -> 
     assert "Code Graph" in result.output
     assert "Documentation Plan" in result.output
     assert "Next Steps" in result.output
+
+
+def test_init_exclude_adds_buddhi_to_git_info_exclude(tmp_path: Path) -> None:
+    (tmp_path / "main.py").write_text("def run():\n    pass\n")
+    info_dir = tmp_path / ".git" / "info"
+    info_dir.mkdir(parents=True)
+    exclude_file = info_dir / "exclude"
+    exclude_file.write_text("# existing comment\n*.log\n", encoding="utf-8")
+
+    result = runner.invoke(app, ["init", "--exclude", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+
+    lines = exclude_file.read_text(encoding="utf-8").splitlines()
+    assert "# existing comment" in lines
+    assert "*.log" in lines
+    assert ".buddhi/" in lines
+    assert ".agents/" not in lines
+
+    # Re-running does not duplicate .buddhi/
+    result2 = runner.invoke(app, ["init", "--exclude", str(tmp_path)])
+    assert result2.exit_code == 0, result2.output
+    assert exclude_file.read_text(encoding="utf-8").splitlines().count(".buddhi/") == 1
+
+
+def test_init_exclude_all_adds_buddhi_and_agents_to_git_info_exclude(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "main.py").write_text("def run():\n    pass\n")
+    (tmp_path / ".git").mkdir()
+
+    result = runner.invoke(app, ["init", "--exclude-all", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+
+    exclude_file = tmp_path / ".git" / "info" / "exclude"
+    assert exclude_file.exists()
+    lines = exclude_file.read_text(encoding="utf-8").splitlines()
+    assert ".buddhi/" in lines
+    assert ".agents/" in lines
+
+
+def test_init_exclude_warns_when_not_a_git_repo(tmp_path: Path) -> None:
+    (tmp_path / "main.py").write_text("def run():\n    pass\n")
+
+    result = runner.invoke(app, ["init", "--exclude", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert ".git directory not found" in result.output
+    assert not (tmp_path / ".git").exists()

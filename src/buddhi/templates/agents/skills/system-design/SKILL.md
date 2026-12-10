@@ -9,30 +9,25 @@ version: 1.0.0
 # Ground architecture decisions in real constraints
 
 Nontrivial structural decisions — a new service boundary, a storage choice,
-sync-vs-async, introducing a dependency or pattern — deserve more than
-improvisation. Start minimal: add complexity only when an actual, stated
-constraint requires it, not a hypothetical future need. This is the same
-discipline buddhi already expects of generated code; this skill just applies
-it to the decision itself.
+sync-vs-async, or a new dependency or pattern — deserve more than guesswork.
+Start minimal: add complexity only when an actual, stated constraint requires
+it, not for a hypothetical future need. This is the same discipline buddhi
+expects of generated code. This skill applies it to the decision itself.
 
 ## How to use it
 
 1. Pull the real constraints. Read `.buddhi/docs/` and query the code graph
-   (see the `okf-context` skill) for the subsystem the decision touches — its
-   current boundaries, what already talks to what — instead of assuming
-   generic constraints that don't apply here.
-2. Enumerate 2-3 real alternatives grounded in what this codebase already
-   does or already depends on, not a textbook list of generic options
-   unrelated to the actual stack.
-3. State the trade-offs of each alternative explicitly — what it gains, what
-   it costs — rather than picking one silently and presenting it as the only
-   option.
-4. Once a decision is made, record it: use the `/remember` skill to write
-   it into `.agents/memory/tech-decisions.md`, so the reasoning survives past
-   this conversation and future specialists don't re-litigate it from
-   scratch.
+   (see `okf-context`) for the touched subsystem. Inspect its current
+   boundaries and dependencies instead of assuming generic constraints.
+2. List 2-3 real alternatives grounded in what this codebase already does or
+   depends on. Do not list generic textbook options unrelated to the stack.
+3. State the trade-offs of each alternative explicitly: what it gains and what
+   it costs. Do not pick one silently or present it as the only option.
+4. After deciding, record the choice with `/remember` in
+   `.agents/memory/tech-decisions.md`. This preserves the reasoning past this
+   conversation so future specialists do not re-litigate it from scratch.
 
 This skill is for the decision itself, not an invitation to redesign working
-code — most requests don't need it. Reach for it only when a request
-genuinely turns on a structural choice; a routine CRUD addition or a simple,
-well-contained code change should proceed without it.
+code. Most requests do not need it. Use it only when a request turns on a real
+structural choice. Proceed without it for routine CRUD or simple, contained
+code changes.

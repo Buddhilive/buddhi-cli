@@ -1,6 +1,6 @@
 ---
 name: repoagent-doc-generation
-description: Generates or refreshes per-symbol codebase documentation as Open Knowledge Format (OKF) markdown, in dependency order, using buddhi's code graph.
+description: Generate or refresh per-symbol codebase documentation as Open Knowledge Format (OKF) markdown, in dependency order, using buddhi's code graph.
 when_to_use: "When asked to document this codebase or update its docs, when .buddhi/docs-plan.json has entries with needs_generation true, or when /document-codebase is invoked."
 allowed-tools: Read, Write, Bash, Glob, Grep
 version: 1.0.0
@@ -8,39 +8,27 @@ version: 1.0.0
 
 # RepoAgent-style OKF doc generation
 
-This project's structural truth comes from buddhi (`buddhi init` / `buddhi docs plan`),
-not from you re-deriving it. Your job is only to write the prose, in the order and with
-the context buddhi already computed — mirroring RepoAgent's method: AST-derived call
-graph -> bottom-up topological order -> per-symbol doc with caller/callee context.
+This project's structural truth comes from buddhi (`buddhi init` / `buddhi docs plan`), not from you re-deriving it. Write only the prose, in the order and with the context buddhi computes: AST-derived call graph -> bottom-up topological order -> per-symbol doc with caller/callee context.
 
 ## Steps
 
-1. Ensure the plan is current: run `buddhi docs plan` (or `buddhi init` if `.agents/`
-   or `.buddhi/` don't exist yet) in the project root. This writes/refreshes
-   `.buddhi/docs-plan.json`.
-2. Read `.buddhi/docs-plan.json`. It is a JSON array, **already in dependency order**
-   (every `callees` entry appears earlier in the array than its caller). Each entry has:
+1. Ensure the plan is current: run `buddhi docs plan` (or `buddhi init` if `.agents/` or `.buddhi/` do not exist yet) in the project root. This writes `.buddhi/docs-plan.json`.
+2. Read `.buddhi/docs-plan.json`. It holds a JSON array in dependency order (every `callees` entry appears earlier than its caller). Each entry holds:
    - `node_id`, `kind` (`module`/`class`/`function`/`method`), `name`, `qualified_name`
-   - `file_path`, `start_line`, `end_line`, `snippet` — the source to document
-   - `content_hash` — hash of the current snippet
-   - `callers` / `callees` — `node_id`s of related symbols
-   - `doc_path` — where the OKF file for this node belongs (relative to repo root)
-   - `needs_generation` — `false` means an up-to-date doc already exists; skip it
-3. Process entries **in array order**, skipping any with `needs_generation: false`.
-   For each one you process:
-   - If `callees` already have docs on disk (check `doc_path` of those entries), skim
-     them for context — same as RepoAgent enriching a doc with what it calls.
-   - Write the OKF file at `doc_path` following the schema in the next section.
-   - Do not invent behavior you can't see in `snippet`; if the snippet is truncated or
-     the logic depends on something outside it, say so plainly rather than guessing.
-4. After processing all pending entries, update the OKF index for every directory that
-   received a new or changed doc: create/refresh that directory's `index.md` (see
-   OKF index conventions below) and append an entry to the bundle root's `.buddhi/docs/log.md`.
+   - `file_path`, `start_line`, `end_line`, `snippet` (the source to document)
+   - `content_hash` (hash of the current snippet)
+   - `callers` / `callees` (`node_id` values of related symbols)
+   - `doc_path` (where the OKF file belongs, relative to repo root)
+   - `needs_generation` (`false` means a current doc already exists, so skip it)
+3. Process entries **in array order**, skipping any with `needs_generation: false`. For each entry you process:
+   - If `callees` already have docs on disk (check their `doc_path`), skim them for context.
+   - Write the OKF file at `doc_path` using the schema below.
+   - Never invent behavior absent from `snippet`. If `snippet` truncates or depends on outside logic, state that plainly instead of guessing.
+4. After processing all pending entries, update the OKF index for every directory with a new or changed doc. Refresh that directory's `index.md` and append an entry to `.buddhi/docs/log.md`.
 
 ## OKF concept-doc schema
 
-One file per `doc_path`. Frontmatter is YAML; keep the `content_hash` field exact —
-that's how the next planning run knows this doc is current.
+Write one file per `doc_path`. Frontmatter is YAML. Keep `content_hash` exact so the next planning run knows this doc is current.
 
 ```yaml
 ---
@@ -67,14 +55,11 @@ Calls: <qualified names of callees, or "none">
 Called by: <qualified names of callers, or "none">
 ```
 
-Do not add OKF's Attested Computation fields (`runtime`, `parameters`, `executor`,
-`attester`) — those are for verified data-pipeline computations, not code docs.
+Never add OKF Attested Computation fields (`runtime`, `parameters`, `executor`, `attester`), because those belong to data-pipeline computations rather than code docs.
 
 ## Index files (`index.md`)
 
-Each directory under `.buddhi/docs/` that contains concept docs should have an
-`index.md` (no frontmatter, except the bundle root's may carry `okf_version: "0.2"`)
-listing its concepts:
+Each directory under `.buddhi/docs/` holding concept docs needs an `index.md` (no frontmatter, except the bundle root may include `okf_version: "0.2"`) listing its concepts:
 
 ```markdown
 * [<title>](<relative-url>) - <description>
@@ -82,10 +67,9 @@ listing its concepts:
 
 ## Log file (`.buddhi/docs/log.md`)
 
-Newest entries first, one heading per date:
+Put newest entries first, one heading per date:
 
 ```markdown
 ## 2026-08-22
 **Update**: refreshed docs for 3 changed symbols in src/buddhi/graph/builder.py.
 ```
-

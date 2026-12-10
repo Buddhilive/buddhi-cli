@@ -10,7 +10,7 @@ Antigravity automatically discovers every `SKILL.md` in this directory:
 1. **Spec-Driven Development (SDD)**:
    - `specify`: Feature specification scaffolding and refinement (`/specify`).
    - `spec-plan`: Multi-specialist architectural planning (`/spec-plan`).
-   - `spec-tasks`: Actionable user-story task breakdown (`/spec-tasks`).
+   - `tasks`: Actionable user-story task breakdown (`/spec-tasks`).
    - `implement`: Step-by-step task execution with checkpoints (`/implement`).
    - `verify`: Real test execution and SDD acceptance convergence (`/verify`).
 2. **Architecture & Exploration**:
@@ -24,6 +24,7 @@ Antigravity automatically discovers every `SKILL.md` in this directory:
    - `repoagent-doc-generation`: Topological per-symbol documentation engine.
    - `system-design`: Principled trade-off evaluations for structural choices.
    - `remember`: Explicit cross-session memory capture (`/remember`).
+   - `asd-ste100`: Simplified Technical English clarity rewrites and `ste-lint` checks (`/asd-ste100`).
 
 ## Adding Custom or Tech-Stack Skills
 
@@ -44,4 +45,5 @@ description: <What the skill does and when the agent should use it.>
 ---
 ```
 
-You can also use `buddhi skills` to install pre-built skills (e.g. `buddhi skills --repo-to-skill`) or generate new skills from repositories.
+You can also use `buddhi skills` to install pre-built skills (such as `buddhi skills --repo-to-skill`).
+You can also generate new skills from repositories.

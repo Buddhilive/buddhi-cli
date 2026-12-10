@@ -20,4 +20,3 @@ To preserve agent context and avoid wasting tokens on verbose shell and test out
    - The runner emits `[rtk: full raw output saved to <path>]` on failure. When analyzing test or build failures, refer to this path if deeper debug context is needed.
 4. **Safety & Fail-Open Guarantee**:
    - The RTK hook and runner fail open. If a filter fails or is missing, output passes through safely without blocking the tool call.
-

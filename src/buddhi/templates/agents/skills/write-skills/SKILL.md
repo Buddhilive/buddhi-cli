@@ -1,178 +1,85 @@
 ---
 name: write-skills
-description: Create or revise agent skills. Use when adding a new skill file, renaming a skill, simplifying an existing skill, improving trigger descriptions, or deciding what belongs in a skill versus references, scripts, assets, or ordinary docs.
+description: Create or revise agent skills. Use when adding a skill, renaming a skill, simplifying a skill, improving triggers, or organizing references, scripts, and assets.
 ---
 
 # Write Skills
 
-A skill is not documentation. It is compressed operational memory for an
-agent that already knows how to code and reason. Its job is
-**predictability** — the agent taking the same *process* every run, not
-producing the same output. Put only the context that changes what the agent
-will do.
+A skill is not documentation. It acts as compressed operational memory for an agent that already knows how to code and reason. Its goal is **predictability**: the agent follows the same *process* on every run. Include only context that changes what the agent will do.
 
 ## First Principles
 
-1. **Trigger from the description.** The frontmatter `description` is the
-   only part read before the skill loads. Say what the skill does and the
-   concrete situations that should trigger it. Do not hide trigger rules in
-   the body.
+1. **Trigger from the description.** The frontmatter `description` is the only part read before the skill loads. State what the skill does and the concrete situations that trigger it. Do not hide trigger rules in the body.
 
-2. **Spend tokens like they are scarce.** Assume the agent is already good at
-   general reasoning. State the direction and let smart models figure out
-   implementation details. A wrapper skill can be two sentences: name the
-   capability to use and the skill to follow. Add mechanics only when a
-   demonstrated failure requires them.
+2. **Spend tokens like they are scarce.** Assume the agent is good at general reasoning. State the direction and let the model handle implementation details. A wrapper skill can be two sentences: name the capability to use and the skill to follow. Add mechanics only when a real failure requires them.
 
-3. **Write procedures, not essays.** Prefer imperative rules, decision
-   points, and small examples. A good skill changes behavior in the next
-   turn; it does not merely explain the topic. And match the procedure to
-   the deliverable's shape: a catalog of techniques with "pick what fits"
-   produces tool-picking, not a flow — if the job is a shaped interaction
-   (an interview, a staged walk), the workflow must *be* that shape, with
-   the techniques demoted to steps inside it.
+3. **Write procedures, not essays.** Prefer imperative rules, decision points, and small examples. A good skill changes behavior on the next turn instead of explaining a topic. Match the procedure to the shape of the task. If the task is a staged walk or an interview, make the workflow that shape and put techniques inside each step.
 
-4. **Use progressive disclosure.** Keep the main skill file short. Push long
-   schemas, examples, provider docs, or variant-specific guidance out into
-   linked `references/` files, reached by a pointer that fires only when
-   needed. Put repeatable fragile operations in `scripts/`. Put reusable
-   output material in `assets/`.
+4. **Use progressive disclosure.** Keep the main skill file short. Move long schemas, examples, provider docs, or variant guidance into linked `references/` files. Load each reference only when its pointer fires. Put repeatable fragile operations in `scripts/`, and put reusable output material in `assets/`.
 
-5. **Validate by use.** A skill is good when a fresh agent applies it
-   correctly on a realistic task — run it blind, and on the weakest model
-   that will run it; a skill that only drives correct behavior on the
-   frontier model that authored it is too fragile to ship. After editing,
-   read it as if you had no conversation history and remove anything that
-   would not affect action.
+5. **Validate by use.** A skill succeeds when a fresh agent applies it correctly on a realistic task. Test it blind and on the weakest model that will run it. After editing, read it with no conversation history and delete anything that does not change action.
 
-6. **Examples document the PROBLEM, not the solution.** An example earns its
-   tokens by teaching the agent to *recognise a recurring problem* — the smell,
-   the symptom, how you knew it was wrong. That is durable. The fix you happened
-   to apply is not: code changes, and a baked-in solution goes stale, or worse
-   prescribes a move that won't fit next time. Write the failure mode and its
-   tell; let the agent derive the fix fresh against the current code. "A
-   directional question gated on a centroid distance read wrong from every
-   bearing" teaches; "so we keyed it on FRONT_ARC" rots. When in doubt, state
-   what was broken and how you spotted it, and stop there.
+6. **Examples document the PROBLEM, not the solution.** An example earns its tokens when it teaches the agent to recognize a recurring problem: the smell, the symptom, and how you spotted it. Code changes, so baked-in solutions rot. State the failure mode and its signal, and let the agent derive the fix against current code. `"A directional question gated on a centroid distance read wrong from every bearing"` teaches, whereas `"so we keyed it on FRONT_ARC"` rots.
 
 ## Leading Words
 
-A **leading word** is a compact concept already in the model's pretraining
-that the agent thinks with while running the skill (e.g. *fog of war*,
-*tracer bullets*, *red*, *tight*). One word recruits priors the model
-already holds and anchors a whole region of behavior in the fewest tokens.
+A **leading word** is a compact concept in the model's pretraining that guides behavior during execution (for example, *fog of war*, *tracer bullets*, *red*, *tight*). One word recruits existing priors and anchors behavior in minimal tokens.
 
-- It anchors **execution** in the body (same word → same behavior every
-  time) and **invocation** in the description (when that word also lives in
-  the user's prompts, docs, and code, the skill fires more reliably).
-- Hunt for restatements that a leading word retires. "fast, deterministic,
-  low-overhead" → a *tight* loop. "a loop you believe in" → the loop goes
-  *red*. You win twice: fewer tokens and a sharper hook.
-- A weak leading word is a no-op (`be thorough` when the agent already is).
-  The fix is a stronger word (*relentless*), not more sentences.
+- It anchors **execution** in the body and **invocation** in the description. When that word also appears in user prompts, docs, and code, the skill triggers more reliably.
+- Replace restatements with a leading word. `"fast, deterministic, low-overhead"` becomes a *tight* loop.
+- Replace weak leading words (`be thorough`) with stronger ones (*relentless*), not with more sentences.
 
 ## Invocation
 
-Choose how the skill is reached; each choice spends a different cost.
+Choose how the skill loads. Each choice carries a different token cost.
 
-- **Model-invoked** (default): keep a `description` so the agent can fire it
-  on its own and other skills can reach it. Costs **context load** — the
-  description sits in the window every turn. Write rich trigger phrasing.
-- **User-invoked**: set `disable-model-invocation: true`. Only the user
-  typing its name can invoke it; zero context load, but the user must
-  remember it exists. The `description` becomes a human-facing one-liner.
+- **Model-invoked** (default): include a `description` so the agent or other skills can load it automatically. The description stays in the context window on every turn, so write clear trigger phrasing.
+- **User-invoked**: set `disable-model-invocation: true`. Only the user typing the skill name can load it. This saves context tokens, but the user must remember it exists. Keep `description` as a short human-facing line.
 
-Pick model-invocation only when the agent or another skill must reach it
-unprompted. When user-invoked skills pile up past memory, add a **router
-skill** that names the others and when to reach for each.
+Use model-invocation only when the agent or another skill must load the skill unprompted. When user-invoked skills grow too numerous to remember, add a **router skill** that names each skill and when to use it.
 
 ## Description
 
-The description does two jobs: state what the skill is, and list the
-distinct situations (**branches**) that trigger it.
+The description states what the skill does and lists the distinct situations (**branches**) that trigger it.
 
-- Front-load the leading word — invocation work happens here.
-- One trigger per branch. Synonyms that rename one branch are duplication;
-  collapse them and keep only genuinely distinct branches.
-- Cut identity already in the body. Keep triggers plus any "when another
-  skill needs…" reach clause.
+- Place the leading word near the front because invocation matching happens here.
+- Keep one trigger per branch. Delete synonyms that rename the same branch.
+- Cut background that the body already states. Keep triggers and any `"when another skill needs..."` reach clause.
 
 ## Information Hierarchy
 
-A skill is **steps** and **reference**, mixed freely. Rank each piece by how
-immediately the agent needs it:
+A skill mixes **steps** and **reference**. Rank each item by how immediately the agent needs it:
 
-1. **In-skill step** — an ordered action in `SKILL.md`. Each ends on a
-   **completion criterion**: make it *checkable* (can the agent tell done
-   from not-done?) and, where it matters, *exhaustive* ("every modified
-   model accounted for", not "produce a change list"). A vague criterion
-   invites premature completion.
-2. **In-skill reference** — a definition or rule consulted on demand. A flat
-   peer-set of rules is fine, not a smell.
-3. **External reference** — pushed out of `SKILL.md` into a linked file,
-   loaded only when its pointer fires.
+1. **In-skill step**: an ordered action in `SKILL.md`. End each step with a checkable **completion criterion**. Where completeness matters, make the criterion exhaustive (`"every modified model accounted for"`, not `"produce a change list"`).
+2. **In-skill reference**: a definition or rule consulted on demand. A flat peer-set of rules is acceptable.
+3. **External reference**: content moved out of `SKILL.md` into a linked file, loaded only when its pointer fires.
 
-Keep a concept's definition, rules, and caveats under one heading
-(**co-location**) so reading one part brings its neighbors. Push too little
-down and the top bloats; push too much down and you hide what the agent needs.
+Keep a concept's definition, rules, and caveats under one heading (**co-location**) so reading one part brings its neighbors.
 
 ## When to Split
 
-Each cut spends a cost, so split only when it earns it:
+Each split adds a cost, so split only when it earns that cost:
 
-- **By invocation** — split off a model-invoked skill when a distinct
-  leading word should trigger it alone, or another skill must reach it. You
-  pay context load for the new always-loaded description.
-- **By sequence** — split a run of steps when the steps still ahead tempt
-  the agent to rush the one in front of it. Hiding later steps forces more
-  work on the current one. The tell is **stage compression**: several steps'
-  work lands in one message, or the agent narrates a later step as complete
-  without ever having opened it. A "when you enter a step, read its file"
-  pointer in the main skill fires reliably, even on weaker models.
+- **By invocation**: split a model-invoked skill when a distinct leading word should trigger it alone, or when another skill must reach it.
+- **By sequence**: split a run of steps when upcoming steps tempt the agent to rush the current step. Hiding later steps forces full attention on the active step. The tell is **stage compression**: several steps land in one message, or the agent reports a later step done without opening it. A `"when you enter a step, read its file"` pointer works reliably even on weaker models.
 
 ## Failure Modes
 
-Diagnose a misbehaving skill against these:
+Diagnose a misbehaving skill against these patterns:
 
-- **Premature completion** — ending a step before it's done. Fix the
-  completion criterion first (cheap); only split to hide later steps if the
-  criterion is irreducibly fuzzy *and* you see the rush. When the skill's
-  job ends in a handover artifact, name it as the *only* skill-level
-  done-condition — otherwise runs end at whichever intermediate artifact
-  feels finished.
-- **Embargo** — an ordered workflow over-obeyed: the agent withholds a
-  finding made early to honor a later step's choreography, so the user
-  decides something while the agent sits on information that bears on it.
-  Any skill that sequences steps needs the escape valve stated: order
-  governs presentation, never disclosure.
-- **Lucky pass** — a validation run that succeeds only because the user or
-  world volunteered a critical input unprompted. The outcome was right but
-  the process didn't produce it; encode the eliciting probe as an explicit
-  step instead of banking on the luck recurring.
-- **Duplication** — the same meaning in two places. Keep a **single source
-  of truth**.
-- **Sediment** — stale layers that accumulate because adding feels safe.
-  Prune deliberately.
-- **War story** — a lesson written as the play-by-play of the change that
-  taught it: function names, tuned values, one bug's trajectory. Those
-  specifics date fast and bury the transferable rule. State the principle and
-  the smell to watch for; let the codebase hold the mechanics. One concrete
-  touchstone grounds it; a paragraph of them drowns it.
-- **Implementation index** — a skill that points at today's source files, line
-  numbers, current literals, or exact internal functions when its job is really
-  to teach judgment. Those locators rot and make agents chase old mechanics.
-  Keep durable principles, symptoms, acceptance criteria, and reference assets
-  in the skill; put task-specific implementation notes in the active spec. If
-  code location matters, tell the agent to find the current owner in the
-  codebase.
-- **Sprawl** — too long even when every line is live. Cure with the ladder:
-  disclose reference behind pointers, split by branch or sequence.
-- **No-op** — a line the model already obeys by default. Test each sentence
-  in isolation; when it fails, delete the whole sentence, don't trim words.
+- **Premature completion**: ending a step early. Tighten the completion criterion first. Split to hide later steps only when the criterion stays fuzzy and the agent rushes. If the skill ends in a handover artifact, name that artifact as the only skill-level done condition.
+- **Embargo**: withholding an early finding to obey a later step's order. State the escape valve explicitly: order governs presentation, never disclosure.
+- **Lucky pass**: a test run passes only because the user volunteered critical input unprompted. Add an explicit probe step instead of relying on luck.
+- **Duplication**: the same rule in two places. Keep a **single source of truth**.
+- **Sediment**: stale layers left behind because adding feels safe. Delete obsolete rules.
+- **War story**: a lesson written as a play-by-play with function names and old constants. State the principle and the smell, and let the codebase hold the mechanics.
+- **Implementation index**: pointers to today's file paths, line numbers, or internal functions in a judgment skill. Keep durable principles and acceptance criteria in the skill, and tell the agent to inspect current code.
+- **Sprawl**: too long even when every line is live. Move reference content behind pointers, or split by branch or sequence.
+- **No-op**: a sentence the model already obeys by default. Test each sentence in isolation and delete any sentence that fails the test.
 
 ## Shape
 
-Use this structure unless there is a strong reason not to:
+Use this structure unless a strong reason requires another layout:
 
 ```markdown
 ---
@@ -188,7 +95,7 @@ One short paragraph defining the job.
 
 1. Do the first load-bearing thing.
 2. Make the key decision.
-3. Produce or verify the artifact.
+3. Produce or check the artifact.
 
 ## Rules
 
@@ -198,27 +105,19 @@ One short paragraph defining the job.
 
 ## Edit Pass
 
-When creating or revising a skill:
+When you create or revise a skill:
 
-- Prefer **action + plural noun** in lowercase hyphen-case: `audit-tests`,
-  `write-skills`, `compare-screenshots`. Keep the folder and frontmatter name
-  identical. Use a natural exception when pluralizing would distort the meaning;
-  this is the default for new names, not a mandate to rename existing skills.
-- Make the description specific enough to trigger without the body.
-- Remove any "when to use" section from the body.
-- Remove stale history, attribution, placeholders, and setup notes.
-- Remove file paths, line numbers, current constants, and implementation knobs
-  unless the skill is explicitly a code-navigation runbook. Prefer durable
-  principles plus a directive to inspect the current code.
+- Prefer **action + plural noun** in lowercase hyphen-case: `audit-tests`, `write-skills`, `compare-screenshots`. Keep the folder name and frontmatter `name` identical. Use an exception when pluralizing distorts the meaning.
+- Make the description specific enough to trigger without reading the body.
+- Delete any `"when to use"` section from the body.
+- Delete stale history, attribution, placeholders, and setup notes.
+- Delete file paths, line numbers, current constants, and implementation knobs unless the skill is explicitly a code-navigation runbook. Prefer durable principles plus an instruction to inspect current code.
 - Prefer one strong rule over several overlapping bullets.
 - Refactor restatements into a leading word where one fits.
-- Keep examples tiny and realistic.
-- Add no README, changelog, or auxiliary docs unless they are actual
-  references the skill tells the agent when to read.
-- Run the skill validator when available.
+- Keep examples short and realistic.
+- Add no README, changelog, or extra docs unless the skill instructs the agent when to read them.
+- Run `buddhi scripts ste-lint` on edited `SKILL.md` and `references/` files alongside the skill validator.
 
 ## Done
 
-The skill is done when its metadata triggers correctly, its body is short
-enough to read in one pass, and a fresh agent can follow it without asking
-why the skill exists.
+The skill finishes when its metadata triggers correctly, its body reads in one pass, and a fresh agent follows it without asking why it exists.

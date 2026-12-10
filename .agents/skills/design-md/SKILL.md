@@ -1,54 +1,53 @@
 ---
 name: design-md
-description: Inspect repository stylesheets, Tailwind configs, and design tokens to create or update a two-layer DESIGN.md file (machine-readable tokens in YAML frontmatter + vivid aesthetic direction prose across 8 canonical Markdown sections) and validate WCAG 2.2 AA contrast. Use when establishing, auditing, or updating the project design system.
+description: Inspect stylesheets, Tailwind configs, and design tokens to create or update a two-layer DESIGN.md file and check WCAG 2.2 AA contrast. Use when auditing or updating the project design system.
 ---
 
 # /design-md
 
-Create or update the repository's `DESIGN.md` design system specification using real project stylesheets, Tailwind configs, and token files.
+Create or update the repository's `DESIGN.md` spec using real project stylesheets, Tailwind configs, and token files.
 
-The `DESIGN.md` specification—introduced by Google in 2026—consists of two complementary layers:
-1. **Machine-Readable Design Tokens (YAML Frontmatter)**: Deterministic tokens for `colors`, `typography`, `spacing`, `rounded`, and `elevation`.
-2. **Human-Readable Design Rationale (Markdown Body)**: Natural language prose explaining the *why* and setting a vivid mental model for coding agents across the 8 canonical sections:
-   - `## Overview`: Vivid aesthetic direction prose (e.g. *"A graduate-level computer science lecture handout in the tradition of an old established university"*) + Core visual principles.
-   - `## Colors`: Semantic role definitions and contrast compliance.
-   - `## Typography`: Type hierarchy, weights, and line-length limits (`65ch`).
-   - `## Layout`: Grid scale and container boundaries.
-   - `## Elevation & Depth`: Architectural layering and subtle borders over blurry shadows.
-   - `## Shapes`: Consistent corner geometry.
-   - `## Components`: Guidelines for Buttons, Cards, Inputs, and Modals with unbroken `:focus-visible` states.
-   - `## Do's and Don'ts`: Actionable positive and negative rules stopping AI visual drift.
+The `DESIGN.md` format (introduced by Google in 2026) uses two layers:
+1. **Machine-Readable Design Tokens (YAML Frontmatter)**: deterministic tokens for `colors`, `typography`, `spacing`, `rounded`, and `elevation`.
+2. **Human-Readable Design Rationale (Markdown Body)**: prose explaining the *why* and setting a clear mental model across 8 canonical sections:
+   - `## Overview`: aesthetic direction prose (for example, *"A graduate-level computer science lecture handout in the tradition of an old established university"*) plus core visual principles.
+   - `## Colors`: semantic role definitions and contrast rules.
+   - `## Typography`: type hierarchy, weights, and line-length limits (`65ch`).
+   - `## Layout`: grid scale and container boundaries.
+   - `## Elevation & Depth`: architectural layering and crisp borders over blurry shadows.
+   - `## Shapes`: consistent corner geometry.
+   - `## Components`: rules for Buttons, Cards, Inputs, and Modals with unbroken `:focus-visible` states.
+   - `## Do's and Don'ts`: positive and negative rules preventing visual drift.
 
 ## Steps
 
 1. **Inspect and Compute Diff**:
-   Run the detection helper with `--diff` via the `terminal-runner` agent:
+   Run the detection helper with `--diff` via `terminal-runner`:
    ```bash
    python .agents/skills/design-md/scripts/detect_design_md.py --diff
    ```
-   Or examine detected tokens and facts in JSON mode:
+   Or inspect detected tokens and facts in JSON mode:
    ```bash
    python .agents/skills/design-md/scripts/detect_design_md.py --json
    ```
 
 2. **Review Proposed Design Tokens & Aesthetic Prose**:
-   - Verify that extracted tokens match actual stylesheets (`globals.css`, `tailwind.config.*`, `tokens.json`).
-   - If setting a specific brand vibe or aesthetic metaphor, pass `--aesthetic`:
+   - Check that extracted tokens match actual stylesheets (`globals.css`, `tailwind.config.*`, `tokens.json`).
+   - To set a specific brand vibe or aesthetic metaphor, pass `--aesthetic`:
      ```bash
      python .agents/skills/design-md/scripts/detect_design_md.py --diff --aesthetic "A graduate-level computer science lecture handout in the tradition of an old established university: restrained, typographic, high-contrast, editorial."
      ```
-   - If `DESIGN.md` already exists, confirm that all hand-crafted prose in `## Overview`, `## Components`, `## Do's and Don'ts`, and any custom sections (e.g. `## Brand Voice`) are preserved byte-for-byte.
+   - If `DESIGN.md` already exists, check that the diff keeps all custom prose in `## Overview`, `## Components`, `## Do's and Don'ts`, and custom sections (such as `## Brand Voice`) byte-for-byte.
 
 3. **Apply Changes**:
-   Once verified, apply changes to create or update `DESIGN.md`:
+   After checking the diff, apply changes to create or update `DESIGN.md`:
    ```bash
    python .agents/skills/design-md/scripts/detect_design_md.py --apply
    ```
 
-4. **Validate WCAG 2.2 AA Contrast & Structure**:
-   Run the built-in linter to verify canonical sections and test semantic foreground/background token pairs:
+4. **Check WCAG 2.2 AA Contrast & Structure**:
+   Run the built-in linter to check canonical sections and test semantic foreground/background token pairs:
    ```bash
    python .agents/skills/design-md/scripts/detect_design_md.py --lint
    ```
-   For deep reference on token schema and aesthetic archetypes, consult [references/design-md-spec.md](./references/design-md-spec.md).
-
+   Consult [references/design-md-spec.md](./references/design-md-spec.md) for token schema and aesthetic archetype details.

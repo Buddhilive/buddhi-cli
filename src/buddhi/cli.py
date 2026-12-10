@@ -11,10 +11,12 @@ from buddhi.commands.memory import memory_app
 from buddhi.commands.scripts import scripts_app
 from buddhi.commands.sdd import sdd_app
 from buddhi.commands.skills import skills_app
+from buddhi.commands.update import update
 
 app = typer.Typer(help="buddhi - tree-sitter code graph generator.")
 app.command(name="generate")(generate)
 app.command(name="init")(init)
+app.command(name="update")(update)
 app.command(name="mcp")(mcp_cmd)
 app.add_typer(docs_app, name="docs")
 app.add_typer(graph_app, name="graph")

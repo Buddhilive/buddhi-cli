@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -68,6 +69,98 @@ def ensure_site_dir(root: Path) -> Path:
 class TemplateSyncReport:
     created: list[Path] = field(default_factory=list)
     kept_existing: list[Path] = field(default_factory=list)
+
+
+_MANAGED_TOP_LEVEL_DIRS = frozenset({"skills", "rules", "agents", "hooks", "templates"})
+_MANAGED_TOP_LEVEL_FILES = frozenset({"hooks.json"})
+
+
+@dataclass
+class ManagedUpdatePlan:
+    to_overwrite: list[Path] = field(default_factory=list)
+    to_create: list[Path] = field(default_factory=list)
+    operations: list[tuple[Path, Path]] = field(default_factory=list)
+
+
+def _assert_no_symlink_escape(dest_dir: Path, dest_path: Path) -> None:
+    """Ensure no component from `dest_dir` to `dest_path` is a symlink escaping `dest_dir`."""
+    if dest_dir.is_symlink():
+        raise BuddhiFsError(
+            f"refusing to write through symlinked directory: {dest_dir}"
+        )
+    resolved_root = dest_dir.resolve()
+    rel = dest_path.relative_to(dest_dir)
+    current = dest_dir
+    for part in rel.parts:
+        current = current / part
+        if current.is_symlink():
+            raise BuddhiFsError(f"refusing to follow symlink at {current}")
+    if dest_path.parent.exists() and not dest_path.parent.resolve().is_relative_to(
+        resolved_root
+    ):
+        raise BuddhiFsError(f"destination escapes target directory: {dest_path}")
+
+
+def compute_managed_update_plan(src_dir: Path, dest_dir: Path) -> ManagedUpdatePlan:
+    """Compute files under `dest_dir` to overwrite or create from `src_dir`.
+
+    Only includes Buddhi-managed harness entries (skills, rules, agents, hooks,
+    templates, hooks.json). Strictly excludes `memory/`, `mcp_config.json`,
+    and root `AGENTS.md`.
+    """
+    if not src_dir.is_dir():
+        raise BuddhiFsError(f"template source missing: {src_dir}")
+
+    plan = ManagedUpdatePlan()
+    for src_path in sorted(src_dir.rglob("*")):
+        if src_path.is_dir() or src_path.is_symlink():
+            continue
+        if "__pycache__" in src_path.parts:
+            continue
+        if src_path.suffix in (".pyc", ".pyo"):
+            continue
+        if src_path.name == "__init__.py":
+            continue
+
+        rel = src_path.relative_to(src_dir)
+        if rel.is_absolute() or ".." in rel.parts:
+            raise BuddhiFsError(f"unsafe relative template path: {rel}")
+
+        top = rel.parts[0]
+        if len(rel.parts) == 1:
+            if top not in _MANAGED_TOP_LEVEL_FILES:
+                continue
+        elif top not in _MANAGED_TOP_LEVEL_DIRS:
+            continue
+
+        dest_path = dest_dir / rel
+        _assert_no_symlink_escape(dest_dir, dest_path)
+
+        plan.operations.append((src_path, dest_path))
+        if dest_path.exists():
+            plan.to_overwrite.append(dest_path)
+        else:
+            plan.to_create.append(dest_path)
+
+    return plan
+
+
+def apply_managed_update(plan: ManagedUpdatePlan) -> tuple[int, int]:
+    """Execute a `ManagedUpdatePlan`, returning `(overwritten_count, created_count)`."""
+    overwritten = 0
+    created = 0
+    for src_path, dest_path in plan.operations:
+        existed = dest_path.exists()
+        try:
+            dest_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src_path, dest_path)
+        except OSError as exc:
+            raise BuddhiFsError(f"could not write {dest_path}: {exc}") from exc
+        if existed:
+            overwritten += 1
+        else:
+            created += 1
+    return overwritten, created
 
 
 def sync_template_tree(src_dir: Path, dest_dir: Path) -> TemplateSyncReport:
@@ -472,24 +565,41 @@ def migrate_legacy_tasks_skill(
     return report
 
 
+def _append_missing_lines(file_path: Path, rules: Sequence[str]) -> bool:
+    """Append any rules not already present in file_path. Return True if modified."""
+    existing = file_path.read_text(encoding="utf-8") if file_path.exists() else ""
+    lines = [line.strip() for line in existing.splitlines()]
+    added = [rule for rule in rules if rule not in lines]
+    if not added:
+        return False
+    content = (existing.rstrip() + "\n" + "\n".join(added) + "\n").lstrip()
+    file_path.write_text(content, encoding="utf-8")
+    return True
+
+
 def ensure_agents_gitignore(agents_dir: Path) -> Path:
     """Ensure .agents/.gitignore exists and ignores local memory dirs."""
     agents_dir.mkdir(parents=True, exist_ok=True)
     gitignore_path = agents_dir / ".gitignore"
     try:
-        existing = (
-            gitignore_path.read_text(encoding="utf-8")
-            if gitignore_path.exists()
-            else ""
-        )
-        lines = [line.strip() for line in existing.splitlines()]
-        added = []
-        for rule in AGENTS_GITIGNORE_RULES:
-            if rule not in lines:
-                added.append(rule)
-        if added:
-            content = (existing.rstrip() + "\n" + "\n".join(added) + "\n").lstrip()
-            gitignore_path.write_text(content, encoding="utf-8")
+        _append_missing_lines(gitignore_path, AGENTS_GITIGNORE_RULES)
     except OSError as exc:
         raise BuddhiFsError(f"could not prepare {gitignore_path}: {exc}") from exc
     return gitignore_path
+
+
+def ensure_git_info_exclude(root: Path, entries: Sequence[str]) -> Path | None:
+    """Add entries to `.git/info/exclude` if `root/.git` is a directory.
+
+    Returns the exclude file path, or None when `root` has no `.git` directory.
+    """
+    git_dir = root / ".git"
+    if not git_dir.is_dir():
+        return None
+    exclude_path = git_dir / "info" / "exclude"
+    try:
+        exclude_path.parent.mkdir(parents=True, exist_ok=True)
+        _append_missing_lines(exclude_path, entries)
+    except OSError as exc:
+        raise BuddhiFsError(f"could not update {exclude_path}: {exc}") from exc
+    return exclude_path

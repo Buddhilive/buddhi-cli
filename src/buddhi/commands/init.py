@@ -19,6 +19,7 @@ from buddhi.util.fsutil import (
     ensure_agents_gitignore,
     ensure_buddhi_dirs,
     ensure_docs_dir,
+    ensure_git_info_exclude,
     migrate_legacy_plan_skill,
     migrate_legacy_tasks_skill,
     migrate_legacy_workflows,
@@ -38,6 +39,12 @@ def init(
     ),
     verbose: bool = typer.Option(
         False, "-v", "--verbose", help="Print per-file warnings."
+    ),
+    exclude: bool = typer.Option(
+        False, "--exclude", help="Add .buddhi/ to .git/info/exclude."
+    ),
+    exclude_all: bool = typer.Option(
+        False, "--exclude-all", help="Add .buddhi/ and .agents/ to .git/info/exclude."
     ),
 ) -> None:
     """Build the code graph, plan docs, and scaffold a Google Antigravity agent harness.
@@ -190,6 +197,25 @@ def init(
     if agents_md_created:
         artifacts.append(agents_md_path)
     artifacts.extend([json_path, db_path, html_path, plan_path])
+
+    exclude_entries: list[str] = []
+    if exclude_all:
+        exclude_entries = [".buddhi/", ".agents/"]
+    elif exclude:
+        exclude_entries = [".buddhi/"]
+
+    if exclude_entries:
+        try:
+            exclude_path = ensure_git_info_exclude(root, exclude_entries)
+        except BuddhiFsError as exc:
+            err_console.print(f"[red]error:[/red] {exc}")
+            raise typer.Exit(code=1) from exc
+        if exclude_path is None:
+            err_console.print(
+                "[yellow]warning:[/yellow] .git directory not found; skipped updating .git/info/exclude"
+            )
+        else:
+            artifacts.append(exclude_path)
 
     print_init_summary(
         root=root,
