@@ -3,6 +3,7 @@ from pathlib import Path
 
 from buddhi.util.fsutil import (
     ensure_buddhi_dirs,
+    ensure_git_info_exclude,
     migrate_legacy_plan_skill,
     migrate_legacy_workflows,
     sync_template_tree,
@@ -331,3 +332,21 @@ def test_migrate_legacy_plan_skill_removes_legacy_if_target_already_exists(
     assert report.removed_legacy_skill is True
     assert not legacy_dir.exists()
     assert spec_plan_dir.exists()
+
+
+def test_ensure_git_info_exclude_returns_none_without_git_dir(tmp_path: Path) -> None:
+    assert ensure_git_info_exclude(tmp_path, [".buddhi/"]) is None
+
+
+def test_ensure_git_info_exclude_creates_and_appends_idempotently(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / ".git").mkdir()
+
+    exclude_path = ensure_git_info_exclude(tmp_path, [".buddhi/"])
+    assert exclude_path == tmp_path / ".git" / "info" / "exclude"
+    assert exclude_path.read_text(encoding="utf-8") == ".buddhi/\n"
+
+    # Re-running with overlapping and new entries preserves existing without duplicates
+    ensure_git_info_exclude(tmp_path, [".buddhi/", ".agents/"])
+    assert exclude_path.read_text(encoding="utf-8") == ".buddhi/\n.agents/\n"

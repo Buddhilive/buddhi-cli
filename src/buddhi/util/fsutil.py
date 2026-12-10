@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -564,24 +565,41 @@ def migrate_legacy_tasks_skill(
     return report
 
 
+def _append_missing_lines(file_path: Path, rules: Sequence[str]) -> bool:
+    """Append any rules not already present in file_path. Return True if modified."""
+    existing = file_path.read_text(encoding="utf-8") if file_path.exists() else ""
+    lines = [line.strip() for line in existing.splitlines()]
+    added = [rule for rule in rules if rule not in lines]
+    if not added:
+        return False
+    content = (existing.rstrip() + "\n" + "\n".join(added) + "\n").lstrip()
+    file_path.write_text(content, encoding="utf-8")
+    return True
+
+
 def ensure_agents_gitignore(agents_dir: Path) -> Path:
     """Ensure .agents/.gitignore exists and ignores local memory dirs."""
     agents_dir.mkdir(parents=True, exist_ok=True)
     gitignore_path = agents_dir / ".gitignore"
     try:
-        existing = (
-            gitignore_path.read_text(encoding="utf-8")
-            if gitignore_path.exists()
-            else ""
-        )
-        lines = [line.strip() for line in existing.splitlines()]
-        added = []
-        for rule in AGENTS_GITIGNORE_RULES:
-            if rule not in lines:
-                added.append(rule)
-        if added:
-            content = (existing.rstrip() + "\n" + "\n".join(added) + "\n").lstrip()
-            gitignore_path.write_text(content, encoding="utf-8")
+        _append_missing_lines(gitignore_path, AGENTS_GITIGNORE_RULES)
     except OSError as exc:
         raise BuddhiFsError(f"could not prepare {gitignore_path}: {exc}") from exc
     return gitignore_path
+
+
+def ensure_git_info_exclude(root: Path, entries: Sequence[str]) -> Path | None:
+    """Add entries to `.git/info/exclude` if `root/.git` is a directory.
+
+    Returns the exclude file path, or None when `root` has no `.git` directory.
+    """
+    git_dir = root / ".git"
+    if not git_dir.is_dir():
+        return None
+    exclude_path = git_dir / "info" / "exclude"
+    try:
+        exclude_path.parent.mkdir(parents=True, exist_ok=True)
+        _append_missing_lines(exclude_path, entries)
+    except OSError as exc:
+        raise BuddhiFsError(f"could not update {exclude_path}: {exc}") from exc
+    return exclude_path
