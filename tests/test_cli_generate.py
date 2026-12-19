@@ -19,9 +19,18 @@ def test_generate_end_to_end(tmp_path: Path) -> None:
     assert (graphs_dir / "tree-graph.json").exists()
     assert (graphs_dir / "tree-graph.db").exists()
     assert (graphs_dir / "tree-graph.html").exists()
-    assert (tmp_path / ".buddhi" / ".gitignore").read_text(
-        encoding="utf-8"
-    ) == "graphs/\nsite/\n"
+    gitignore_lines = (
+        (tmp_path / ".buddhi" / ".gitignore").read_text(encoding="utf-8").splitlines()
+    )
+    assert set(gitignore_lines) >= {
+        "graphs/",
+        "site/",
+        "core.db",
+        "core.db-wal",
+        "core.db-shm",
+        "daemon.pid",
+        "daemon.json",
+    }
 
 
 def test_generate_bad_path_errors_cleanly(tmp_path: Path) -> None:

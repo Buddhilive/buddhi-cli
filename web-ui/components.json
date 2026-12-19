@@ -1,0 +1,17 @@
+{
+  "$schema": "https://angular.lk/schema/components.json",
+  "style": "vega",
+  "tailwind": {
+    "css": "src/styles.css",
+    "baseColor": "neutral",
+    "cssVariables": true
+  },
+  "iconLibrary": "@lucide/angular",
+  "aliases": {
+    "components": "src/app/components",
+    "ui": "src/app/components/ui",
+    "utils": "src/app/lib/utils",
+    "blocks": "src/app/blocks",
+    "services": "src/app/services"
+  }
+}

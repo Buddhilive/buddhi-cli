@@ -13,7 +13,19 @@ BUDDHI_DIR_NAME = ".buddhi"
 GRAPHS_DIR_NAME = "graphs"
 DOCS_DIR_NAME = "docs"
 SITE_DIR_NAME = "site"
-GITIGNORE_CONTENT = "graphs/\nsite/\n"
+BUDDHI_RUNTIME_GITIGNORE_RULES: tuple[str, ...] = (
+    "core.db",
+    "core.db-wal",
+    "core.db-shm",
+    "daemon.pid",
+    "daemon.json",
+)
+BUDDHI_GITIGNORE_RULES: tuple[str, ...] = (
+    "graphs/",
+    "site/",
+    *BUDDHI_RUNTIME_GITIGNORE_RULES,
+)
+GITIGNORE_CONTENT = "\n".join(BUDDHI_GITIGNORE_RULES) + "\n"
 
 AGENTS_GITIGNORE_RULES = [
     "memory.local/",
@@ -28,7 +40,9 @@ class BuddhiFsError(Exception):
 def ensure_buddhi_dirs(root: Path) -> Path:
     """Ensure `.buddhi/` and `.buddhi/graphs/` exist under root; return the graphs dir.
 
-    Never overwrites an existing `.buddhi/.gitignore`.
+    Creates `.buddhi/.gitignore` with `GITIGNORE_CONTENT` when missing, or
+    idempotently appends missing 2.0 runtime ignore entries when it already
+    exists without overwriting user-defined lines.
     """
     buddhi_dir = root / BUDDHI_DIR_NAME
     graphs_dir = buddhi_dir / GRAPHS_DIR_NAME
@@ -38,6 +52,8 @@ def ensure_buddhi_dirs(root: Path) -> Path:
         gitignore_path = buddhi_dir / ".gitignore"
         if not gitignore_path.exists():
             gitignore_path.write_text(GITIGNORE_CONTENT, encoding="utf-8")
+        else:
+            _append_missing_lines(gitignore_path, BUDDHI_RUNTIME_GITIGNORE_RULES)
         graphs_dir.mkdir(exist_ok=True)
     except OSError as exc:
         raise BuddhiFsError(f"could not prepare {buddhi_dir}: {exc}") from exc
@@ -572,7 +588,10 @@ def _append_missing_lines(file_path: Path, rules: Sequence[str]) -> bool:
     added = [rule for rule in rules if rule not in lines]
     if not added:
         return False
-    content = (existing.rstrip() + "\n" + "\n".join(added) + "\n").lstrip()
+    if existing:
+        content = existing.rstrip("\r\n") + "\n" + "\n".join(added) + "\n"
+    else:
+        content = "\n".join(added) + "\n"
     file_path.write_text(content, encoding="utf-8")
     return True
 

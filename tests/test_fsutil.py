@@ -2,6 +2,9 @@ import json
 from pathlib import Path
 
 from buddhi.util.fsutil import (
+    BUDDHI_GITIGNORE_RULES,
+    BUDDHI_RUNTIME_GITIGNORE_RULES,
+    GITIGNORE_CONTENT,
     ensure_buddhi_dirs,
     ensure_git_info_exclude,
     migrate_legacy_plan_skill,
@@ -22,7 +25,10 @@ def test_creates_gitignore_with_graphs_content(tmp_path: Path) -> None:
     ensure_buddhi_dirs(tmp_path)
 
     gitignore = tmp_path / ".buddhi" / ".gitignore"
-    assert gitignore.read_text(encoding="utf-8") == "graphs/\nsite/\n"
+    assert gitignore.read_text(encoding="utf-8") == GITIGNORE_CONTENT
+    lines = gitignore.read_text(encoding="utf-8").splitlines()
+    for rule in BUDDHI_GITIGNORE_RULES:
+        assert rule in lines
 
 
 def test_does_not_overwrite_existing_gitignore(tmp_path: Path) -> None:
@@ -33,7 +39,29 @@ def test_does_not_overwrite_existing_gitignore(tmp_path: Path) -> None:
 
     ensure_buddhi_dirs(tmp_path)
 
-    assert gitignore.read_text(encoding="utf-8") == "custom content\n"
+    lines = gitignore.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "custom content"
+    for rule in BUDDHI_RUNTIME_GITIGNORE_RULES:
+        assert rule in lines
+
+
+def test_ensure_buddhi_dirs_appends_missing_runtime_rules_idempotently(
+    tmp_path: Path,
+) -> None:
+    buddhi_dir = tmp_path / ".buddhi"
+    buddhi_dir.mkdir()
+    gitignore = buddhi_dir / ".gitignore"
+    gitignore.write_text("custom.log\ncore.db", encoding="utf-8")
+
+    ensure_buddhi_dirs(tmp_path)
+    ensure_buddhi_dirs(tmp_path)
+
+    text = gitignore.read_text(encoding="utf-8")
+    assert text.endswith("\n")
+    lines = text.splitlines()
+    assert lines[:2] == ["custom.log", "core.db"]
+    for rule in BUDDHI_RUNTIME_GITIGNORE_RULES:
+        assert lines.count(rule) == 1
 
 
 def test_idempotent_on_rerun(tmp_path: Path) -> None:

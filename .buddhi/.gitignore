@@ -1,5 +1,8 @@
 graphs/
 docs/
 site/
-site/
-docs/
+core.db
+core.db-wal
+core.db-shm
+daemon.pid
+daemon.json

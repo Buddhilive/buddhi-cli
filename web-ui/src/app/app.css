@@ -1,0 +1,67 @@
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 100;
+  padding: 0.75rem 1rem;
+  background-color: #ffffff;
+  color: #1d4ed8;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.skip-link:focus-visible {
+  left: 0.5rem;
+  top: 0.5rem;
+}
+
+.shell-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem 1.5rem;
+  border-bottom: 1px solid var(--border);
+  background-color: #ffffff;
+  color: #111827;
+}
+
+.shell-brand {
+  font-weight: 600;
+  font-size: 1rem;
+}
+
+.shell-nav a {
+  color: #1d4ed8;
+  text-decoration: underline;
+  padding: 0.5rem;
+  display: inline-block;
+  min-width: 44px;
+  min-height: 44px;
+  line-height: 1.75rem;
+  text-align: center;
+}
+
+.shell-main {
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 2rem 1.5rem;
+  color: #111827;
+}
+
+.shell-main h1 {
+  font-size: 1.75rem;
+  font-weight: 700;
+  margin: 0 0 0.75rem;
+}
+
+.shell-subtitle {
+  color: #4b5563;
+  margin: 0;
+}
+
+.shell-footer {
+  padding: 1rem 1.5rem;
+  border-top: 1px solid var(--border);
+  color: #4b5563;
+  font-size: 0.875rem;
+}
