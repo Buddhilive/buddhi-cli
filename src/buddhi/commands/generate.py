@@ -108,3 +108,12 @@ def generate(
             console.print(
                 f"  [yellow]skipped {count} .{lang} file(s): grammar unavailable[/yellow]"
             )
+
+    if (root / ".buddhi" / "core.db").is_file():
+        from buddhi.core.errors import CoreError
+        from buddhi.core.graph_sync import maybe_sync_core_db
+
+        try:
+            maybe_sync_core_db(root)
+        except CoreError as exc:
+            err_console.print(f"[yellow]warning:[/yellow] core.db sync skipped: {exc}")
