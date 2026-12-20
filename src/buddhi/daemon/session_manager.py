@@ -1,0 +1,442 @@
+"""Multi-client session registry, bounded WebSocket broadcaster, and Phase 3 RPC handlers."""
+
+from __future__ import annotations
+
+import asyncio
+import datetime
+import json
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from buddhi.core.context_manager import DEFAULT_MAX_TOKEN_BUDGET, ContextManager
+from buddhi.core.db import CoreDatabase
+from buddhi.core.embeddings import HashTFIDFEmbeddingProvider
+from buddhi.core.errors import CoreError
+from buddhi.core.memory_engine import MemoryEngine
+from buddhi.core.tool_attention import LazySchemaLoader, ToolVectorStore
+from buddhi.daemon.goal_loop import GoalResult, GoalRunner
+from buddhi.daemon.litert_adapter import LiteRTLMAdapter, ModelAdapter
+from buddhi.daemon.protocol import (
+    DRAIN_ALLOWED_METHODS,
+    ERR_INTERNAL,
+    ERR_INVALID_PARAMS,
+    ERR_METHOD_NOT_FOUND,
+    ERR_SERVICE_DRAINING,
+    MAX_OUTBOX_BYTES,
+    MAX_OUTBOX_FRAMES,
+    MAX_WS_CLIENTS,
+    NORMAL_CONCURRENCY_CAP,
+    SLOW_CONCURRENCY_CAP,
+    WS_CLOSE_GOING_AWAY,
+    WS_CLOSE_TRY_AGAIN_LATER,
+    JsonRpcNotification,
+    JsonRpcRequest,
+    JsonRpcResponse,
+    error_response,
+    ok_response,
+)
+from buddhi.memory.security import redact_secrets
+
+
+def _utc_now_iso() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+
+@dataclass
+class ClientConnection:
+    """Bounded per-client WebSocket outbox preventing silent message drops."""
+
+    client_id: str
+    max_frames: int = MAX_OUTBOX_FRAMES
+    max_bytes: int = MAX_OUTBOX_BYTES
+    queue: asyncio.Queue[str] = field(init=False)
+    queued_bytes: int = 0
+    closed: bool = False
+    overflowed: bool = False
+    close_code: int = WS_CLOSE_GOING_AWAY
+
+    def __post_init__(self) -> None:
+        self.queue = asyncio.Queue(maxsize=self.max_frames)
+
+    def enqueue(self, payload: str) -> bool:
+        """Enqueue UTF-8 JSON text; return ``False`` (and mark overflow) when full."""
+        if self.closed:
+            return False
+        size = len(payload.encode("utf-8"))
+        if self.queue.full() or (self.queued_bytes + size > self.max_bytes):
+            self.overflowed = True
+            self.close_code = WS_CLOSE_TRY_AGAIN_LATER
+            self.closed = True
+            return False
+        self.queue.put_nowait(payload)
+        self.queued_bytes += size
+        return True
+
+    def mark_sent(self, payload: str) -> None:
+        self.queued_bytes = max(0, self.queued_bytes - len(payload.encode("utf-8")))
+
+
+class SessionManager:
+    """Owns daemon SQLite substrate, concurrency caps, WS clients, and 9 RPC handlers."""
+
+    def __init__(
+        self,
+        workspace: Path,
+        *,
+        db: CoreDatabase | None = None,
+        adapter: ModelAdapter | None = None,
+        instance_id: str | None = None,
+        max_clients: int = MAX_WS_CLIENTS,
+        max_outbox_frames: int = MAX_OUTBOX_FRAMES,
+        max_outbox_bytes: int = MAX_OUTBOX_BYTES,
+        verify_timeout: float = 120.0,
+    ) -> None:
+        self.workspace = workspace.resolve()
+        self.instance_id = instance_id or uuid.uuid4().hex
+        self._owns_db = db is None
+        self.db = (
+            db if db is not None else CoreDatabase(self.workspace, embedding_dim=768)
+        )
+        self.provider = HashTFIDFEmbeddingProvider(dimension=768)
+        self.vector_store = ToolVectorStore(self.db, self.provider)
+        self.schema_loader = LazySchemaLoader(self.db)
+        self.memory_engine = MemoryEngine(self.db, self.provider)
+        self.adapter: ModelAdapter = (
+            adapter if adapter is not None else LiteRTLMAdapter()
+        )
+        self.verify_timeout = verify_timeout
+
+        self.max_clients = max_clients
+        self.max_outbox_frames = max_outbox_frames
+        self.max_outbox_bytes = max_outbox_bytes
+
+        self.draining = False
+        self.shutdown_requested = asyncio.Event()
+        self._clients: dict[str, ClientConnection] = {}
+        self._active_tasks: set[asyncio.Task[Any]] = set()
+        self._normal_sem = asyncio.Semaphore(NORMAL_CONCURRENCY_CAP)
+        self._slow_sem = asyncio.Semaphore(SLOW_CONCURRENCY_CAP)
+
+    @property
+    def client_count(self) -> int:
+        return len(self._clients)
+
+    @property
+    def active_task_count(self) -> int:
+        return len(self._active_tasks)
+
+    def register_client(self) -> ClientConnection | None:
+        """Register a WS client unless the concurrent-client cap is reached."""
+        if len(self._clients) >= self.max_clients:
+            return None
+        conn = ClientConnection(
+            client_id=uuid.uuid4().hex[:12],
+            max_frames=self.max_outbox_frames,
+            max_bytes=self.max_outbox_bytes,
+        )
+        self._clients[conn.client_id] = conn
+        return conn
+
+    def unregister_client(self, client_id: str) -> None:
+        conn = self._clients.pop(client_id, None)
+        if conn is not None:
+            conn.closed = True
+
+    def broadcast_raw(self, envelope: dict[str, Any]) -> None:
+        """Fan out a JSON-RPC notification dict to every connected WS client."""
+        payload = json.dumps(envelope, ensure_ascii=False)
+        for conn in list(self._clients.values()):
+            conn.enqueue(payload)
+
+    def broadcast_notification(self, method: str, params: dict[str, Any]) -> None:
+        self.broadcast_raw(JsonRpcNotification(method=method, params=params).to_dict())
+
+    def enter_drain(self) -> None:
+        self.draining = True
+        self.shutdown_requested.set()
+        for conn in list(self._clients.values()):
+            conn.close_code = WS_CLOSE_GOING_AWAY
+            conn.closed = True
+
+    async def close(self) -> None:
+        """Cancel background tasks and close ``CoreDatabase`` if owned."""
+        self.enter_drain()
+        for task in list(self._active_tasks):
+            task.cancel()
+        if self._active_tasks:
+            await asyncio.gather(*list(self._active_tasks), return_exceptions=True)
+        self._active_tasks.clear()
+        if self._owns_db:
+            await asyncio.to_thread(self.db.close)
+
+    def _health_sync(self) -> dict[str, Any]:
+        ok, detail = self.adapter.is_available()
+        return {
+            "status": "draining" if self.draining else "ok",
+            "draining": self.draining,
+            "pid": __import__("os").getpid(),
+            "workspace": str(self.workspace),
+            "instance_id": self.instance_id,
+            "litert_available": ok,
+            "litert_detail": detail,
+            "model": self.adapter.model_name,
+            "active_tasks": self.active_task_count,
+            "ws_clients": self.client_count,
+            "db_path": str(self.db.db_path),
+            "max_token_budget": DEFAULT_MAX_TOKEN_BUDGET,
+        }
+
+    def _create_session_sync(self, max_token_budget: int) -> dict[str, Any]:
+        session_id = f"sess:{uuid.uuid4().hex[:12]}"
+        ContextManager(self.db, session_id, max_token_budget=max_token_budget)
+        return {"session_id": session_id, "max_token_budget": max_token_budget}
+
+    def _list_tasks_sync(self, status: str | None, limit: int) -> list[dict[str, Any]]:
+        with self.db.lock:
+            if status:
+                rows = self.db.conn.execute(
+                    "SELECT * FROM task_runs WHERE status = ? ORDER BY created_at DESC LIMIT ?",
+                    (status, limit),
+                ).fetchall()
+            else:
+                rows = self.db.conn.execute(
+                    "SELECT * FROM task_runs ORDER BY created_at DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+        return [dict(r) for r in rows]
+
+    def _get_task_sync(self, task_id: str) -> dict[str, Any] | None:
+        with self.db.lock:
+            row = self.db.conn.execute(
+                "SELECT * FROM task_runs WHERE id = ?",
+                (task_id,),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def _query_graph_sync(
+        self, query: str, kind: str | None, top_k: int
+    ) -> dict[str, Any]:
+        with self.db.lock:
+            hits = self.vector_store.search(query, kind=kind, top_k=top_k)
+            nodes = [h.to_dict() for h in hits]
+            node_ids = [n["id"] for n in nodes]
+            edges: list[dict[str, Any]] = []
+            if node_ids:
+                placeholders = ",".join("?" * len(node_ids))
+                rows = self.db.conn.execute(
+                    f"""
+                    SELECT source_id, target_id, relation, weight, is_valid
+                    FROM graph_edges
+                    WHERE is_valid = 1 AND (source_id IN ({placeholders}) OR target_id IN ({placeholders}))
+                    """,
+                    node_ids + node_ids,
+                ).fetchall()
+                edges = [dict(r) for r in rows]
+        return {"nodes": nodes, "edges": edges}
+
+    def _search_memory_sync(
+        self, query: str, top_k: int, include_archival: bool
+    ) -> dict[str, Any]:
+        with self.db.lock:
+            hits = self.memory_engine.recall(
+                query, top_k=top_k, include_archival=include_archival
+            )
+        return {"notes": [h.to_dict() for h in hits]}
+
+    async def _run_goal(
+        self,
+        *,
+        goal: str,
+        verify_cmd: str,
+        target_files: list[str],
+        max_attempts: int,
+        parent_source: str,
+        session_id: str | None,
+        task_id: str,
+    ) -> GoalResult:
+        runner = GoalRunner(
+            db=self.db,
+            workspace=self.workspace,
+            adapter=self.adapter,
+            memory_engine=self.memory_engine,
+            verify_timeout=self.verify_timeout,
+        )
+
+        async def _on_event(envelope: dict[str, Any]) -> None:
+            self.broadcast_raw(envelope)
+
+        return await runner.run(
+            goal=goal,
+            verify_cmd=verify_cmd,
+            target_files=target_files,
+            parent_source=parent_source,
+            max_attempts=max_attempts,
+            session_id=session_id,
+            task_id=task_id,
+            on_event=_on_event,
+        )
+
+    async def handle_request(self, req: JsonRpcRequest) -> JsonRpcResponse:
+        """Dispatch a validated JSON-RPC 2.0 request to its Phase 3 handler."""
+        if self.draining and req.method not in DRAIN_ALLOWED_METHODS:
+            return error_response(
+                req.id,
+                ERR_SERVICE_DRAINING,
+                "Daemon is draining and not accepting new requests.",
+                data={"reason": "SERVICE_DRAINING", "retryable": True},
+            )
+
+        sem = self._slow_sem if req.method == "task.submit" else self._normal_sem
+        async with sem:
+            try:
+                return await self._dispatch(req)
+            except (ValueError, TypeError) as exc:
+                return error_response(req.id, ERR_INVALID_PARAMS, str(exc))
+            except CoreError as exc:
+                return error_response(req.id, ERR_INTERNAL, redact_secrets(str(exc)))
+            except Exception as exc:  # noqa: BLE001
+                return error_response(
+                    req.id,
+                    ERR_INTERNAL,
+                    redact_secrets(f"Internal daemon error: {exc}"),
+                )
+
+    async def _dispatch(self, req: JsonRpcRequest) -> JsonRpcResponse:
+        method = req.method
+        params = req.params
+
+        if method == "initialize":
+            return ok_response(
+                req.id,
+                {
+                    "protocolVersion": "2.0",
+                    "serverInfo": {
+                        "name": "buddhi-daemon",
+                        "version": "2.0.0-phase3",
+                        "instance_id": self.instance_id,
+                    },
+                    "capabilities": {"streaming": True, "localOnly": True},
+                },
+            )
+
+        if method == "shutdown":
+            self.enter_drain()
+            return ok_response(req.id, {"status": "draining"})
+
+        if method == "daemon.health":
+            return ok_response(req.id, await asyncio.to_thread(self._health_sync))
+
+        if method == "session.create":
+            budget = int(params.get("max_token_budget", DEFAULT_MAX_TOKEN_BUDGET))
+            return ok_response(
+                req.id, await asyncio.to_thread(self._create_session_sync, budget)
+            )
+
+        if method == "task.list":
+            status = params.get("status")
+            if status is not None and not isinstance(status, str):
+                raise ValueError("status must be a string")
+            limit = int(params.get("limit", 50))
+            return ok_response(
+                req.id,
+                {
+                    "tasks": await asyncio.to_thread(
+                        self._list_tasks_sync, status, limit
+                    )
+                },
+            )
+
+        if method == "task.get":
+            task_id = params.get("task_id")
+            if not isinstance(task_id, str) or not task_id:
+                raise ValueError("task_id is required")
+            row = await asyncio.to_thread(self._get_task_sync, task_id)
+            return ok_response(req.id, {"task": row})
+
+        if method == "graph.query":
+            query = params.get("query", "")
+            if not isinstance(query, str):
+                raise ValueError("query must be a string")
+            kind = params.get("kind")
+            if kind is not None and not isinstance(kind, str):
+                raise ValueError("kind must be a string")
+            top_k = int(params.get("top_k", 5))
+            return ok_response(
+                req.id,
+                await asyncio.to_thread(self._query_graph_sync, query, kind, top_k),
+            )
+
+        if method == "memory.search":
+            query = params.get("query", "")
+            if not isinstance(query, str):
+                raise ValueError("query must be a string")
+            top_k = int(params.get("top_k", 5))
+            include_archival = bool(params.get("include_archival", False))
+            return ok_response(
+                req.id,
+                await asyncio.to_thread(
+                    self._search_memory_sync, query, top_k, include_archival
+                ),
+            )
+
+        if method == "task.submit":
+            goal = params.get("goal")
+            verify_cmd = params.get("verify_cmd")
+            target_files = params.get("target_files")
+            if not isinstance(goal, str) or not goal.strip():
+                raise ValueError("goal must be a non-empty string")
+            if not isinstance(verify_cmd, str) or not verify_cmd.strip():
+                raise ValueError("verify_cmd must be a non-empty string")
+            if not isinstance(target_files, list) or not all(
+                isinstance(f, str) for f in target_files
+            ):
+                raise ValueError("target_files must be a list of strings")
+
+            max_attempts = int(params.get("max_attempts", 3))
+            parent_source = str(params.get("parent_source", "daemon_rpc"))
+            session_id = params.get("session_id")
+            if session_id is not None and not isinstance(session_id, str):
+                raise ValueError("session_id must be a string")
+            wait = bool(params.get("wait", False))
+            task_id = f"task:{uuid.uuid4().hex[:12]}"
+
+            if wait:
+                result = await self._run_goal(
+                    goal=goal,
+                    verify_cmd=verify_cmd,
+                    target_files=target_files,
+                    max_attempts=max_attempts,
+                    parent_source=parent_source,
+                    session_id=session_id,
+                    task_id=task_id,
+                )
+                return ok_response(req.id, result.to_dict())
+
+            async def _bg() -> None:
+                await self._run_goal(
+                    goal=goal,
+                    verify_cmd=verify_cmd,
+                    target_files=target_files,
+                    max_attempts=max_attempts,
+                    parent_source=parent_source,
+                    session_id=session_id,
+                    task_id=task_id,
+                )
+
+            bg_task = asyncio.create_task(_bg())
+            self._active_tasks.add(bg_task)
+            bg_task.add_done_callback(self._active_tasks.discard)
+            return ok_response(
+                req.id,
+                {
+                    "task_id": task_id,
+                    "status": "running",
+                    "created_at": _utc_now_iso(),
+                },
+            )
+
+        return error_response(
+            req.id, ERR_METHOD_NOT_FOUND, f"Method not found: {method}"
+        )

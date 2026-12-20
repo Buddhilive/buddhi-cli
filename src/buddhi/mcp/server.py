@@ -421,6 +421,98 @@ def stage_skill(
         return f"Error staging skill intent: {exc}"
 
 
+def _get_workspace_root(cwd: str | None = None) -> Path:
+    """Resolve workspace root directory for v2 ``core.db`` tools."""
+    if cwd:
+        return Path(cwd).resolve()
+    if OVERRIDE_ROOT is not None:
+        return OVERRIDE_ROOT
+    start_dir = Path.cwd().resolve()
+    for parent in [start_dir] + list(start_dir.parents):
+        if (parent / ".buddhi").is_dir():
+            return parent
+    return start_dir
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def buddhi_attention_route(
+    query: Annotated[str, "Natural-language task or tool query for Phase 1 routing"],
+    top_k: Annotated[int, "Maximum number of compact node summaries to return"] = 5,
+    kind: Annotated[
+        str | None,
+        "Optional node kind filter: file, code_symbol, tool, skill, agent, workflow",
+    ] = None,
+    cwd: Annotated[str | None, "Workspace root override"] = None,
+) -> str:
+    """Phase 1 lazy tool attention: return compact summaries only (never payload_json)."""
+    from buddhi.mcp.tools.attention import execute_attention_route
+
+    return execute_attention_route(
+        query=query,
+        top_k=top_k,
+        kind=kind,
+        root_path=_get_workspace_root(cwd),
+    )
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def buddhi_load_schema(
+    node_ids: Annotated[list[str], "Node IDs returned by buddhi_attention_route"],
+    cwd: Annotated[str | None, "Workspace root override"] = None,
+) -> str:
+    """Phase 2 lazy tool attention: load full payload_json only for requested node IDs."""
+    from buddhi.mcp.tools.attention import execute_load_schema
+
+    return execute_load_schema(
+        node_ids=node_ids,
+        root_path=_get_workspace_root(cwd),
+    )
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def buddhi_memory_recall(
+    query: Annotated[
+        str, "Search query across active A-MEM notes and optional archives"
+    ],
+    include_archival: Annotated[
+        bool, "Include evicted recall_messages from past sessions"
+    ] = False,
+    top_k: Annotated[int, "Maximum number of recall hits to return"] = 5,
+    cwd: Annotated[str | None, "Workspace root override"] = None,
+) -> str:
+    """Recall active A-MEM memory notes (excluding superseded) and optional archival messages."""
+    from buddhi.mcp.tools.recall import execute_memory_recall
+
+    return execute_memory_recall(
+        query=query,
+        include_archival=include_archival,
+        top_k=top_k,
+        root_path=_get_workspace_root(cwd),
+    )
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False))
+def buddhi_delegate_task(
+    goal: Annotated[str, "Objective to accomplish on target_files"],
+    verify_cmd: Annotated[str, "Explicit verification command (exit code 0 = passed)"],
+    target_files: Annotated[
+        list[str], "Allowlisted relative file paths permitted for edits"
+    ],
+    max_attempts: Annotated[int, "Maximum edit/verify retry attempts (default 3)"] = 3,
+    cwd: Annotated[str | None, "Workspace root override"] = None,
+) -> str:
+    """Delegate a verified /goal task to the local daemon (or in-process fallback)."""
+    from buddhi.mcp.tools.delegate import execute_delegate_task
+
+    return execute_delegate_task(
+        goal=goal,
+        verify_cmd=verify_cmd,
+        target_files=target_files,
+        max_attempts=max_attempts,
+        root_path=_get_workspace_root(cwd),
+    )
+
+
 def main() -> None:
     """CLI entrypoint for running the MCP server."""
     parser = argparse.ArgumentParser(description="Buddhi MCP Server (StdIO)")

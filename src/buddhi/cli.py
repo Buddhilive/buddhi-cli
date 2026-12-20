@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import typer
 
+from buddhi.commands.daemon import daemon_app
 from buddhi.commands.docs import docs_app
+from buddhi.commands.exec_cmd import exec_cmd
 from buddhi.commands.generate import generate
 from buddhi.commands.graph_cmd import graph_app
 from buddhi.commands.init import init
@@ -14,10 +16,12 @@ from buddhi.commands.skills import skills_app
 from buddhi.commands.update import update
 
 app = typer.Typer(help="buddhi - tree-sitter code graph generator.")
+app.command(name="exec")(exec_cmd)
 app.command(name="generate")(generate)
 app.command(name="init")(init)
 app.command(name="update")(update)
 app.command(name="mcp")(mcp_cmd)
+app.add_typer(daemon_app, name="daemon")
 app.add_typer(docs_app, name="docs")
 app.add_typer(graph_app, name="graph")
 app.add_typer(memory_app, name="memory")

@@ -143,6 +143,23 @@ def resolve_and_sandbox_import(
     return resolved
 
 
+_ENV_SECRET_ASSIGN_RE = re.compile(
+    r"(?i)\b([A-Z0-9_]*(?:PASSWORD|TOKEN|SECRET|API_KEY))\s*=\s*('[^']*'|"
+    r'"[^"]*"|[^\s,;]+)'
+)
+
+
+def redact_secrets(text: str, marker: str = "[REDACTED]") -> str:
+    """Replace credential patterns and secret env assignments with ``marker``."""
+    if not text:
+        return text
+    result = text
+    for pattern in SECRET_PATTERNS:
+        result = pattern.sub(marker, result)
+    result = _ENV_SECRET_ASSIGN_RE.sub(lambda m: f"{m.group(1)}={marker}", result)
+    return result
+
+
 def assert_no_secrets_in_tracked_memory(content: str, scope: str) -> None:
     """Blocks secrets/credentials from being persisted into git-tracked scopes."""
     if scope in ("local", "agent-local"):

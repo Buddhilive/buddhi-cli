@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import re
 import sqlite3
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -200,6 +201,7 @@ class CoreDatabase:
         )
         self.db_path = db_path
         self.embedding_dim = embedding_dim
+        self._lock = threading.RLock()
         self._tx_depth = 0
         self._closed = False
 
@@ -277,41 +279,48 @@ class CoreDatabase:
                 f"Failed migrating core database {self.db_path}: {exc}"
             ) from exc
 
+    @property
+    def lock(self) -> threading.RLock:
+        """Reentrant lock serializing concurrent thread access to the SQLite connection."""
+        return self._lock
+
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
         """Execute mutations atomically using ``BEGIN IMMEDIATE`` (nested savepoints)."""
-        if self._closed:
-            raise sqlite3.ProgrammingError("CoreDatabase connection is closed")
+        with self._lock:
+            if self._closed:
+                raise sqlite3.ProgrammingError("CoreDatabase connection is closed")
 
-        depth = self._tx_depth
-        if depth == 0:
-            self.conn.execute("BEGIN IMMEDIATE")
-        else:
-            self.conn.execute(f"SAVEPOINT sp_{depth}")
-        self._tx_depth += 1
-        try:
-            yield self.conn
-        except BaseException:
-            self._tx_depth -= 1
+            depth = self._tx_depth
             if depth == 0:
-                if self.conn.in_transaction:
-                    self.conn.execute("ROLLBACK")
+                self.conn.execute("BEGIN IMMEDIATE")
             else:
-                self.conn.execute(f"ROLLBACK TO SAVEPOINT sp_{depth}")
-                self.conn.execute(f"RELEASE SAVEPOINT sp_{depth}")
-            raise
-        else:
-            self._tx_depth -= 1
-            if depth == 0:
-                self.conn.execute("COMMIT")
+                self.conn.execute(f"SAVEPOINT sp_{depth}")
+            self._tx_depth += 1
+            try:
+                yield self.conn
+            except BaseException:
+                self._tx_depth -= 1
+                if depth == 0:
+                    if self.conn.in_transaction:
+                        self.conn.execute("ROLLBACK")
+                else:
+                    self.conn.execute(f"ROLLBACK TO SAVEPOINT sp_{depth}")
+                    self.conn.execute(f"RELEASE SAVEPOINT sp_{depth}")
+                raise
             else:
-                self.conn.execute(f"RELEASE SAVEPOINT sp_{depth}")
+                self._tx_depth -= 1
+                if depth == 0:
+                    self.conn.execute("COMMIT")
+                else:
+                    self.conn.execute(f"RELEASE SAVEPOINT sp_{depth}")
 
     def close(self) -> None:
         """Close the underlying SQLite connection and release Windows WAL locks."""
-        if not self._closed:
-            self._closed = True
-            self.conn.close()
+        with self._lock:
+            if not self._closed:
+                self._closed = True
+                self.conn.close()
 
     def __enter__(self) -> CoreDatabase:  # noqa: PYI034
         return self

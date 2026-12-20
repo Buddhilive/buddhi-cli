@@ -83,6 +83,8 @@ def run_command_filtered(
     custom_filters: list[FilterSpec] | None = None,
     force_generic: bool = False,
     record_savings: bool = True,
+    timeout: float | None = None,
+    allow_shell_fallback: bool = True,
 ) -> ExecutionResult:
     """Execute a command, capture output, apply matching or generic filter, and preserve exit code."""
     if not cmd_args:
@@ -101,8 +103,9 @@ def run_command_filtered(
 
     # Check for executable resolution on Windows (.cmd / .bat / .exe)
     resolved_cmd = list(cmd_args)
-    if shutil.which(resolved_cmd[0]):
-        pass
+    which_path = shutil.which(resolved_cmd[0])
+    if which_path:
+        resolved_cmd[0] = which_path
 
     # Load filters
     available_filters: list[FilterSpec] = []
@@ -131,29 +134,47 @@ def run_command_filtered(
             errors="replace",
             shell=False,
             check=False,
+            timeout=timeout,
         )
         raw_output = proc.stdout or ""
         exit_code = proc.returncode
+    except subprocess.TimeoutExpired as exc:
+        partial = exc.stdout or ""
+        if isinstance(partial, bytes):
+            partial = partial.decode("utf-8", errors="replace")
+        raw_output = f"{partial}\nCommand timed out after {timeout}s.".strip()
+        exit_code = 124
     except FileNotFoundError:
-        # Fallback to shell execution for shell-builtins on Windows (e.g. dir, echo) or path resolution
-        try:
-            proc = subprocess.run(
-                cmd_line,
-                cwd=str(cwd) if cwd else None,
-                env=exec_env,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                shell=True,
-                check=False,
-            )
-            raw_output = proc.stdout or ""
-            exit_code = proc.returncode
-        except Exception as e:  # noqa: BLE001
-            raw_output = f"Execution error: {e}"
+        if not allow_shell_fallback:
+            raw_output = f"Command not found: {cmd_args[0]}"
             exit_code = 127
+        else:
+            # Fallback to shell execution for shell-builtins on Windows (e.g. dir, echo) or path resolution
+            try:
+                proc = subprocess.run(
+                    cmd_line,
+                    cwd=str(cwd) if cwd else None,
+                    env=exec_env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    shell=True,
+                    check=False,
+                    timeout=timeout,
+                )
+                raw_output = proc.stdout or ""
+                exit_code = proc.returncode
+            except subprocess.TimeoutExpired as exc:
+                partial = exc.stdout or ""
+                if isinstance(partial, bytes):
+                    partial = partial.decode("utf-8", errors="replace")
+                raw_output = f"{partial}\nCommand timed out after {timeout}s.".strip()
+                exit_code = 124
+            except Exception as e:  # noqa: BLE001
+                raw_output = f"Execution error: {e}"
+                exit_code = 127
     except Exception as e:  # noqa: BLE001
         raw_output = f"Execution error: {e}"
         exit_code = 1
