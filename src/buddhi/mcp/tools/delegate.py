@@ -104,17 +104,23 @@ def delegate_task_dict(
     from buddhi.core.db import CoreDatabase
     from buddhi.core.embeddings import HashTFIDFEmbeddingProvider
     from buddhi.core.memory_engine import MemoryEngine
+    from buddhi.core.tool_attention import LazySchemaLoader, ToolVectorStore
     from buddhi.daemon.goal_loop import GoalRunner
     from buddhi.daemon.litert_adapter import LiteRTLMAdapter
 
     active_adapter = adapter if adapter is not None else LiteRTLMAdapter()
     with CoreDatabase(ws_root, embedding_dim=768) as db:
-        mem = MemoryEngine(db, HashTFIDFEmbeddingProvider(dimension=768))
+        provider = HashTFIDFEmbeddingProvider(dimension=768)
+        mem = MemoryEngine(db, provider)
+        vector_store = ToolVectorStore(db, provider)
+        schema_loader = LazySchemaLoader(db)
         runner = GoalRunner(
             db=db,
             workspace=ws_root,
             adapter=active_adapter,
             memory_engine=mem,
+            vector_store=vector_store,
+            schema_loader=schema_loader,
         )
         result = asyncio.run(
             runner.run(

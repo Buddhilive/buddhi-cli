@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import datetime
 import json
+import logging
 import os
 import re
 import tempfile
@@ -23,7 +24,14 @@ from fastapi import (  # type: ignore[import-not-found]
 from fastapi.middleware.cors import CORSMiddleware  # type: ignore[import-not-found]
 from fastapi.responses import JSONResponse  # type: ignore[import-not-found]
 
+from buddhi import __version__
 from buddhi.core.db import CoreDatabase
+from buddhi.core.errors import CoreError
+from buddhi.core.graph_sync import (
+    GraphSyncError,
+    sync_capabilities_to_core,
+    sync_code_graph_to_core,
+)
 from buddhi.daemon.litert_adapter import ModelAdapter
 from buddhi.daemon.protocol import (
     DEFAULT_DAEMON_HOST,
@@ -141,6 +149,21 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        def _sync_startup_graph() -> None:
+            tree_db = ws_root / ".buddhi" / "graphs" / "tree-graph.db"
+            try:
+                if tree_db.is_file():
+                    sync_code_graph_to_core(
+                        ws_root, db=manager.db, include_capabilities=True
+                    )
+                else:
+                    sync_capabilities_to_core(ws_root, manager.db)
+            except (GraphSyncError, CoreError, OSError) as exc:
+                logging.getLogger(__name__).warning(
+                    "Daemon startup graph sync failed: %s", exc
+                )
+
+        await asyncio.to_thread(_sync_startup_graph)
         if write_descriptor:
             descriptor = DaemonDescriptor(
                 pid=os.getpid(),
@@ -160,7 +183,7 @@ def create_app(
                 if current is not None and current.instance_id == instance_id:
                     remove_daemon_descriptor(ws_root)
 
-    app = FastAPI(title="buddhi-daemon", version="2.0.0-phase4", lifespan=lifespan)
+    app = FastAPI(title="buddhi-daemon", version=__version__, lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origin_regex=ALLOWED_ORIGIN_REGEX,

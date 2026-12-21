@@ -1,59 +1,28 @@
-# WebUi
+# BuddhiAI CLI Web UI
 
-This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 22.3.2.
+Angular 22 thin client for the local `buddhi` loopback daemon (`http://127.0.0.1:7420`), built with `angular.lk` UI primitives, `@lucide/angular` icons, and self-hosted `@fontsource/*` typography.
 
-## Development server
+## Development
 
-To start a local development server, run:
+Start the local daemon first:
 
-```bash
-ng serve
+```sh
+buddhi daemon start --port 7420
 ```
 
-Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
+Then install dependencies and start the dev server:
 
-## Code scaffolding
-
-Angular CLI includes powerful code scaffolding tools. To generate a new component, run:
-
-```bash
-ng generate component component-name
+```sh
+npm install
+npm start
 ```
 
-For a complete list of available schematics (such as `components`, `directives`, or `pipes`), run:
+## Build & Verification
 
-```bash
-ng generate --help
+```sh
+npm run build
+npm test
+npm run lint
 ```
 
-## Building
-
-To build the project run:
-
-```bash
-ng build
-```
-
-This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
-
-## Running unit tests
-
-To execute unit tests with the [Vitest](https://vitest.dev/) test runner, use the following command:
-
-```bash
-ng test
-```
-
-## Running end-to-end tests
-
-For end-to-end (e2e) testing, run:
-
-```bash
-ng e2e
-```
-
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
-
-## Additional Resources
-
-For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.
+Production bundles are written to `dist/web-ui/browser` and bundled by the Tauri v2 desktop wrapper under `../desktop/`.

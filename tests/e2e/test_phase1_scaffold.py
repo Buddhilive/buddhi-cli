@@ -20,7 +20,7 @@ def test_pyproject_preserves_scripts_and_declares_v2_extras() -> None:
 
     extras = data["project"]["optional-dependencies"]
     assert set(extras) >= {"mcp", "core", "daemon", "tui", "all"}
-    assert "sqlite-vec" in extras["core"]
+    assert any(dep.startswith("sqlite-vec>=") for dep in extras["core"])
     assert "pydantic>=2.0" in extras["core"]
     assert "fastapi" in extras["daemon"]
     assert "uvicorn" in extras["daemon"]
@@ -28,3 +28,28 @@ def test_pyproject_preserves_scripts_and_declares_v2_extras() -> None:
     assert "httpx" in extras["daemon"]
     assert "textual" in extras["tui"]
     assert "websockets" in extras["tui"]
+
+
+def test_sqlite_vec_pinned_and_desktop_manifests_aligned_to_v2() -> None:
+    import json
+
+    repo_root = Path(__file__).resolve().parents[2]
+    desktop_pkg = json.loads(
+        (repo_root / "desktop" / "package.json").read_text(encoding="utf-8")
+    )
+    assert desktop_pkg["version"] == "2.0.0"
+    assert desktop_pkg["scripts"]["tauri:dev"] == "tauri dev"
+    assert desktop_pkg["scripts"]["tauri:build"] == "tauri build"
+
+    tauri_conf = json.loads(
+        (repo_root / "desktop" / "src-tauri" / "tauri.conf.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert tauri_conf["version"] == "2.0.0"
+    assert tauri_conf["app"]["withGlobalTauri"] is True
+
+    cargo = tomllib.loads(
+        (repo_root / "desktop" / "src-tauri" / "Cargo.toml").read_text(encoding="utf-8")
+    )
+    assert cargo["package"]["version"] == "2.0.0"

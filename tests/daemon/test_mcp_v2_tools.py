@@ -242,3 +242,59 @@ def test_attention_route_degrades_gracefully_without_sqlite_vec(
     payload = json.loads(execute_attention_route("anything", root_path=tmp_path))
     assert "error" in payload
     assert "sqlite-vec" in payload["error"]
+
+
+@requires_sqlite_vec
+def test_load_schema_reuses_lru_cache_across_calls(
+    tmp_git_workspace: Path, daemon_core_db: Any
+) -> None:
+    from buddhi.core.db import CoreDatabase
+    from buddhi.mcp.tools.attention import (
+        _SCHEMA_LOADERS,
+        clear_schema_loader_cache,
+        execute_load_schema,
+    )
+
+    clear_schema_loader_cache(tmp_git_workspace)
+    with daemon_core_db.transaction() as conn:
+        conn.execute(
+            """
+            INSERT INTO graph_nodes (id, kind, name, summary, payload_json, version, updated_at)
+            VALUES (?, 'tool', ?, ?, ?, 1, '2026-12-21T00:00:00Z')
+            """,
+            (
+                "tool:cached_tool",
+                "cached_tool",
+                "Cached test tool",
+                json.dumps({"v": 1}),
+            ),
+        )
+    daemon_core_db.close()
+
+    first = json.loads(
+        execute_load_schema(["tool:cached_tool"], root_path=tmp_git_workspace)
+    )
+    assert first["tool:cached_tool"] == {"v": 1}
+
+    second = json.loads(
+        execute_load_schema(["tool:cached_tool"], root_path=tmp_git_workspace)
+    )
+    assert second["tool:cached_tool"] == {"v": 1}
+    loader = _SCHEMA_LOADERS[tmp_git_workspace.resolve()]
+    assert loader.cache_stats()["hits"] >= 1
+
+    # Bump version in core.db and verify fresh payload is loaded
+    with (
+        CoreDatabase(tmp_git_workspace, embedding_dim=768) as db,
+        db.transaction() as conn,
+    ):
+        conn.execute(
+            "UPDATE graph_nodes SET payload_json = ?, version = 2 WHERE id = ?",
+            (json.dumps({"v": 2}), "tool:cached_tool"),
+        )
+
+    third = json.loads(
+        execute_load_schema(["tool:cached_tool"], root_path=tmp_git_workspace)
+    )
+    assert third["tool:cached_tool"] == {"v": 2}
+    clear_schema_loader_cache(tmp_git_workspace)

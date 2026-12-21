@@ -75,7 +75,6 @@ def test_multi_surface_live_daemon_concurrency_and_wal_safety(
 
     async def _run_concurrent_scenario(host: str, port: int) -> None:
         ws_url = f"ws://{host}:{port}/ws"
-        all_done = asyncio.Event()
         stop_readers = asyncio.Event()
 
         def _on_tui_notif(method: str, params: dict[str, Any]) -> None:
@@ -154,7 +153,6 @@ def test_multi_surface_live_daemon_concurrency_and_wal_safety(
         # Allow brief fan-out flush to all WS listeners.
         await asyncio.sleep(0.25)
         stop_readers.set()
-        all_done.set()
         await asyncio.gather(web_task, desktop_task, return_exceptions=True)
         await tui_client.close()
 

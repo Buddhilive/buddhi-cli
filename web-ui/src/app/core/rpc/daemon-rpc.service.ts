@@ -75,6 +75,7 @@ export class DaemonRpcService implements OnDestroy {
       this.lastError.set(message);
       this.connectionState.set('disconnected');
       this.statusAnnouncement.set(`Daemon disconnected: ${message}`);
+      this.scheduleReconnect();
     }
   }
 

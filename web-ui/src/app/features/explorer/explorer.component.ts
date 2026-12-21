@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { LkSkeleton } from '../../components/ui/skeleton';
 import { DaemonRpcService } from '../../core/rpc/daemon-rpc.service';
 import type { GraphEdge, GraphNode, MemoryNote } from '../../core/rpc/rpc.types';
 
@@ -8,7 +9,7 @@ const NODE_KINDS = ['all', 'code_symbol', 'file', 'tool', 'skill', 'agent', 'wor
 @Component({
   selector: 'app-explorer',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, LkSkeleton],
   template: `
     <div class="mx-auto flex max-w-6xl flex-col gap-5">
       <div>
@@ -99,7 +100,15 @@ const NODE_KINDS = ['all', 'code_symbol', 'file', 'tool', 'skill', 'agent', 'wor
           </div>
 
           @if (loading()) {
-            <p aria-busy="true" class="text-sm text-muted-foreground">Loading graph nodes...</p>
+            <div
+              aria-busy="true"
+              aria-label="Loading graph nodes"
+              class="flex flex-col gap-2 rounded-lg border border-border bg-card p-4"
+            >
+              @for (i of [1, 2, 3, 4]; track i) {
+                <lk-skeleton class="h-8 w-full" />
+              }
+            </div>
           } @else if (errorMsg()) {
             <p role="alert" class="text-sm text-destructive">{{ errorMsg() }}</p>
           } @else if (nodes().length === 0) {
@@ -208,7 +217,18 @@ const NODE_KINDS = ['all', 'code_symbol', 'file', 'tool', 'skill', 'agent', 'wor
           </div>
 
           @if (loading()) {
-            <p aria-busy="true" class="text-sm text-muted-foreground">Loading memory notes...</p>
+            <div
+              aria-busy="true"
+              aria-label="Loading memory notes"
+              class="flex flex-col gap-3"
+            >
+              @for (i of [1, 2, 3]; track i) {
+                <div class="flex flex-col gap-2 rounded-lg border border-border bg-card p-4">
+                  <lk-skeleton class="h-4 w-48" />
+                  <lk-skeleton class="h-12 w-full" />
+                </div>
+              }
+            </div>
           } @else if (errorMsg()) {
             <p role="alert" class="text-sm text-destructive">{{ errorMsg() }}</p>
           } @else if (notes().length === 0) {

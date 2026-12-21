@@ -60,9 +60,7 @@ def parse_goal_input(raw: str) -> tuple[str, str, list[str]]:
     return goal, verify_cmd, target_files
 
 
-def context_pressure_state(
-    used: int, budget: int = DEFAULT_MAX_TOKEN_BUDGET
-) -> str:
+def context_pressure_state(used: int, budget: int = DEFAULT_MAX_TOKEN_BUDGET) -> str:
     """Return ``normal``, ``warning`` (>=70%), or ``flush`` (>=95%)."""
     warn_at = int(budget * 0.70)
     flush_at = int(budget * 0.95)
@@ -241,7 +239,11 @@ class BuddhiTUIApp(App[None]):
 
     def compose(self) -> ComposeResult:
         yield ContextMeterWidget(budget=self.client.max_token_budget)
-        yield Static("DAEMON DISCONNECTED — waiting to reconnect...", id="disconnected-banner")
+        yield Static(
+            "DAEMON DISCONNECTED — waiting to reconnect...",
+            id="disconnected-banner",
+            markup=False,
+        )
         with Horizontal(id="main-split"):
             with VerticalScroll(id="stream-pane"):
                 for phase in PHASES:
@@ -252,7 +254,9 @@ class BuddhiTUIApp(App[None]):
                         markup=False,
                     )
             with Vertical(id="meta-pane"):
-                yield Static("Task: -\nVerify: -\nWarnings: 0", id="task-meta", markup=False)
+                yield Static(
+                    "Task: -\nVerify: -\nWarnings: 0", id="task-meta", markup=False
+                )
         yield Static(
             "STATUS: PENDING | Press q to quit, r to reconnect",
             id="verify-footer",
@@ -285,7 +289,7 @@ class BuddhiTUIApp(App[None]):
         if state == "connected":
             banner.remove_class("visible")
         else:
-            banner.update(f"DAEMON {state.upper()}: {detail}")
+            banner.update(f"DAEMON {state.upper()}: {escape(detail)}")
             banner.add_class("visible")
 
     def handle_notification(self, method: str, params: dict[str, Any]) -> None:

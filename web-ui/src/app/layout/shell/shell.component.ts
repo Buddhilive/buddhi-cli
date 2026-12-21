@@ -1,6 +1,53 @@
-import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  OnDestroy,
+  OnInit,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import {
+  LucideAlertTriangle,
+  LucideCheckCircle2,
+  LucideCircle,
+  LucideCompass,
+  LucideLayoutDashboard,
+  LucideListChecks,
+  LucideLoader2,
+  LucideMonitor,
+  LucideMoon,
+  LucideRefreshCw,
+  LucideSun,
+} from '@lucide/angular';
 import { filter } from 'rxjs';
+import { LkBadge, type BadgeVariant } from '../../components/ui/badge';
+import {
+  LkBreadcrumb,
+  LkBreadcrumbItem,
+  LkBreadcrumbLink,
+  LkBreadcrumbList,
+  LkBreadcrumbPage,
+  LkBreadcrumbSeparator,
+} from '../../components/ui/breadcrumb';
+import { LkButton } from '../../components/ui/button';
+import { LkIcon } from '../../components/ui/icon';
+import { LkSeparator } from '../../components/ui/separator';
+import {
+  LkSidebar,
+  LkSidebarContent,
+  LkSidebarFooter,
+  LkSidebarGroup,
+  LkSidebarHeader,
+  LkSidebarInset,
+  LkSidebarMenu,
+  LkSidebarMenuButton,
+  LkSidebarMenuItem,
+  LkSidebarProvider,
+  LkSidebarTrigger,
+} from '../../components/ui/sidebar';
 import { DaemonRpcService } from '../../core/rpc/daemon-rpc.service';
 import { TauriBridgeService } from '../../core/rpc/tauri-bridge.service';
 import { ThemeService } from '../../core/theme/theme.service';
@@ -8,146 +55,181 @@ import { ThemeService } from '../../core/theme/theme.service';
 @Component({
   selector: 'app-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [
+    RouterOutlet,
+    RouterLink,
+    RouterLinkActive,
+    LkBadge,
+    LkBreadcrumb,
+    LkBreadcrumbItem,
+    LkBreadcrumbLink,
+    LkBreadcrumbList,
+    LkBreadcrumbPage,
+    LkBreadcrumbSeparator,
+    LkButton,
+    LkIcon,
+    LkSeparator,
+    LkSidebar,
+    LkSidebarContent,
+    LkSidebarFooter,
+    LkSidebarGroup,
+    LkSidebarHeader,
+    LkSidebarInset,
+    LkSidebarMenu,
+    LkSidebarMenuButton,
+    LkSidebarMenuItem,
+    LkSidebarProvider,
+    LkSidebarTrigger,
+  ],
   template: `
     <a class="skip-link" href="#main-content">Skip to main content</a>
 
-    <div class="flex h-svh min-h-0 overflow-hidden bg-background text-foreground">
-      <aside
-        [attr.data-collapsed]="sidebarCollapsed()"
-        class="flex shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-150"
-        [class.w-60]="!sidebarCollapsed()"
-        [class.w-16]="sidebarCollapsed()"
-      >
-        <div class="flex h-16 shrink-0 items-center gap-2 border-b border-sidebar-border px-3">
-          <span
-            class="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-primary font-sans text-sm font-bold text-primary-foreground"
-            aria-hidden="true"
-            >B</span
+    <lk-sidebar-provider>
+      <lk-sidebar collapsible="icon" ariaLabel="Primary navigation">
+        <lk-sidebar-header>
+          <a
+            routerLink="/"
+            aria-label="BuddhiAI CLI home"
+            (click)="closeMobileSidebar()"
+            class="flex min-w-0 items-center gap-2 rounded-md p-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-ring"
           >
-          @if (!sidebarCollapsed()) {
-            <span class="truncate font-sans text-sm font-semibold">BuddhiAI CLI</span>
-          }
-        </div>
+            <span
+              class="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-primary font-sans text-sm font-bold text-primary-foreground"
+              aria-hidden="true"
+              >B</span
+            >
+            <span
+              class="truncate font-sans text-sm font-semibold group-data-[collapsible=icon]:hidden"
+              >BuddhiAI CLI</span
+            >
+          </a>
+        </lk-sidebar-header>
 
-        <nav aria-label="Primary" class="flex-1 overflow-y-auto p-2">
-          <ul class="m-0 flex list-none flex-col gap-1 p-0">
-            <li>
-              <a
-                routerLink="/"
-                [routerLinkActiveOptions]="{ exact: true }"
-                routerLinkActive="bg-sidebar-accent text-sidebar-accent-foreground font-semibold"
-                #rlaDash="routerLinkActive"
-                [attr.aria-current]="rlaDash.isActive ? 'page' : null"
-                class="flex min-h-10 items-center gap-2.5 rounded-md px-3 py-2 text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-              >
-                <span aria-hidden="true">◉</span>
-                @if (!sidebarCollapsed()) {
-                  <span>Dashboard</span>
-                }
-              </a>
-            </li>
-            <li>
-              <a
-                routerLink="/explorer"
-                routerLinkActive="bg-sidebar-accent text-sidebar-accent-foreground font-semibold"
-                #rlaExp="routerLinkActive"
-                [attr.aria-current]="rlaExp.isActive ? 'page' : null"
-                class="flex min-h-10 items-center gap-2.5 rounded-md px-3 py-2 text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-              >
-                <span aria-hidden="true">◈</span>
-                @if (!sidebarCollapsed()) {
-                  <span>Explorer</span>
-                }
-              </a>
-            </li>
-            <li>
-              <a
-                routerLink="/tasks"
-                routerLinkActive="bg-sidebar-accent text-sidebar-accent-foreground font-semibold"
-                #rlaTasks="routerLinkActive"
-                [attr.aria-current]="rlaTasks.isActive ? 'page' : null"
-                class="flex min-h-10 items-center gap-2.5 rounded-md px-3 py-2 text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-              >
-                <span aria-hidden="true">▤</span>
-                @if (!sidebarCollapsed()) {
-                  <span>Task Trace</span>
-                }
-              </a>
-            </li>
-          </ul>
-        </nav>
+        <lk-sidebar-content>
+          <nav aria-label="Primary">
+            <lk-sidebar-group>
+              <ul lkSidebarMenu>
+                <li lkSidebarMenuItem>
+                  <a
+                    lkSidebarMenuButton
+                    tooltip="Dashboard"
+                    routerLink="/"
+                    [routerLinkActiveOptions]="{ exact: true }"
+                    routerLinkActive="bg-sidebar-accent text-sidebar-accent-foreground font-semibold"
+                    #rlaDash="routerLinkActive"
+                    [attr.aria-current]="rlaDash.isActive ? 'page' : null"
+                    (click)="closeMobileSidebar()"
+                  >
+                    <lk-icon [icon]="DashboardIcon" size="sm" />
+                    <span class="group-data-[collapsible=icon]:hidden">Dashboard</span>
+                  </a>
+                </li>
+                <li lkSidebarMenuItem>
+                  <a
+                    lkSidebarMenuButton
+                    tooltip="Explorer"
+                    routerLink="/explorer"
+                    routerLinkActive="bg-sidebar-accent text-sidebar-accent-foreground font-semibold"
+                    #rlaExp="routerLinkActive"
+                    [attr.aria-current]="rlaExp.isActive ? 'page' : null"
+                    (click)="closeMobileSidebar()"
+                  >
+                    <lk-icon [icon]="ExplorerIcon" size="sm" />
+                    <span class="group-data-[collapsible=icon]:hidden">Explorer</span>
+                  </a>
+                </li>
+                <li lkSidebarMenuItem>
+                  <a
+                    lkSidebarMenuButton
+                    tooltip="Task Trace"
+                    routerLink="/tasks"
+                    routerLinkActive="bg-sidebar-accent text-sidebar-accent-foreground font-semibold"
+                    #rlaTasks="routerLinkActive"
+                    [attr.aria-current]="rlaTasks.isActive ? 'page' : null"
+                    (click)="closeMobileSidebar()"
+                  >
+                    <lk-icon [icon]="TasksIcon" size="sm" />
+                    <span class="group-data-[collapsible=icon]:hidden">Task Trace</span>
+                  </a>
+                </li>
+              </ul>
+            </lk-sidebar-group>
+          </nav>
+        </lk-sidebar-content>
 
-        <div class="border-t border-sidebar-border p-3 text-xs text-muted-foreground">
-          @if (!sidebarCollapsed()) {
-            <p class="m-0">Loopback :7420</p>
-          } @else {
-            <p class="m-0 text-center">7420</p>
-          }
-        </div>
-      </aside>
+        <lk-sidebar-footer>
+          <p class="m-0 truncate group-data-[collapsible=icon]:text-center">
+            <span class="group-data-[collapsible=icon]:hidden">Loopback :7420</span>
+            <span class="hidden group-data-[collapsible=icon]:inline">7420</span>
+          </p>
+        </lk-sidebar-footer>
+      </lk-sidebar>
 
-      <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <div lkSidebarInset>
         <header
           class="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-border bg-card px-4 text-card-foreground"
         >
-          <div class="flex min-w-0 items-center gap-3">
-            <button
-              type="button"
-              (click)="toggleSidebar()"
-              [attr.aria-expanded]="!sidebarCollapsed()"
-              aria-label="Toggle navigation sidebar"
-              class="inline-flex min-h-9 min-w-9 cursor-pointer items-center justify-center rounded-md border border-border bg-background px-2 text-sm text-foreground hover:bg-accent hover:text-accent-foreground"
-            >
-              <span aria-hidden="true">☰</span>
-            </button>
+          <div class="flex min-w-0 items-center gap-2">
+            <lk-sidebar-trigger class="-ml-1" />
+            <lk-separator orientation="vertical" class="mr-1 h-4" />
 
-            <nav aria-label="Breadcrumb" class="min-w-0">
-              <ol class="m-0 flex list-none items-center gap-2 p-0 text-sm">
-                <li class="hidden text-muted-foreground sm:block">BuddhiAI</li>
-                <li class="hidden text-muted-foreground sm:block" aria-hidden="true">/</li>
-                <li class="truncate font-medium">{{ activeLabel() }}</li>
+            <lk-breadcrumb ariaLabel="Breadcrumb" class="min-w-0">
+              <ol lkBreadcrumbList class="flex-nowrap">
+                <li lkBreadcrumbItem class="hidden sm:inline-flex">
+                  <a lkBreadcrumbLink routerLink="/">BuddhiAI</a>
+                </li>
+                <li lkBreadcrumbSeparator class="hidden sm:inline-flex"></li>
+                <li lkBreadcrumbItem class="min-w-0">
+                  <span lkBreadcrumbPage class="truncate">{{ activeLabel() }}</span>
+                </li>
               </ol>
-            </nav>
+            </lk-breadcrumb>
           </div>
 
           <div class="flex shrink-0 items-center gap-2">
-            <span
-              class="inline-flex min-h-7 items-center gap-1.5 rounded-sm border border-border px-2.5 text-xs font-medium"
-              [class.bg-accent]="rpc.connectionState() === 'connected'"
-              [class.text-accent-foreground]="rpc.connectionState() === 'connected'"
-              [class.bg-muted]="rpc.connectionState() !== 'connected'"
-              [class.text-muted-foreground]="rpc.connectionState() !== 'connected'"
-            >
-              <span aria-hidden="true">
-                @switch (rpc.connectionState()) {
-                  @case ('connected') {
-                    ●
-                  }
-                  @case ('loading') {
-                    ◌
-                  }
-                  @default {
-                    ○
-                  }
-                }
+            @if (tauri.isTauri() && tauri.sidecarState() !== 'idle') {
+              <span
+                lkBadge
+                [variant]="sidecarBadgeVariant()"
+                data-testid="sidecar-status"
+                class="min-h-7 gap-1.5"
+              >
+                <lk-icon [icon]="sidecarIcon()" size="xs" />
+                <span>Sidecar: {{ tauri.sidecarState() }}</span>
               </span>
+            }
+
+            <span lkBadge [variant]="connectionBadgeVariant()" class="min-h-7 gap-1.5">
+              <lk-icon [icon]="connectionIcon()" size="xs" />
               <span>{{ connectionLabel() }}</span>
             </span>
 
             <button
+              lkButton
               type="button"
+              variant="outline"
+              size="sm"
               (click)="theme.cycle()"
               [attr.aria-label]="'Color theme: ' + theme.mode() + '. Activate to switch mode'"
-              class="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-accent hover:text-accent-foreground"
             >
-              <span aria-hidden="true">{{ theme.isDark() ? '☾' : '☀' }}</span>
+              <lk-icon [icon]="themeIcon()" size="xs" />
               <span class="capitalize">{{ theme.mode() }}</span>
             </button>
           </div>
         </header>
 
         <div class="sr-only" role="status">{{ rpc.statusAnnouncement() }}</div>
+
+        @if (tauri.isTauri() && tauri.sidecarState() === 'error') {
+          <div
+            role="alert"
+            class="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-destructive px-4 py-2 text-xs text-destructive-foreground"
+          >
+            <span>
+              Desktop sidecar error: {{ tauri.sidecarDetail() || 'Failed to start local daemon.' }}
+            </span>
+          </div>
+        }
 
         @if (rpc.connectionState() === 'disconnected' || rpc.connectionState() === 'error') {
           <div
@@ -158,12 +240,9 @@ import { ThemeService } from '../../core/theme/theme.service';
               Daemon disconnected ({{ rpc.lastError() || 'http://127.0.0.1:7420 unreachable' }}).
               Start it with <code>buddhi daemon start --port 7420</code>.
             </span>
-            <button
-              type="button"
-              (click)="rpc.retry()"
-              class="min-h-8 cursor-pointer rounded-md border border-current bg-background px-3 py-1 text-xs font-semibold text-foreground hover:bg-accent"
-            >
-              Retry
+            <button lkButton type="button" variant="outline" size="sm" (click)="rpc.retry()">
+              <lk-icon [icon]="RefreshIcon" size="xs" />
+              <span>Retry</span>
             </button>
           </div>
         }
@@ -172,17 +251,68 @@ import { ThemeService } from '../../core/theme/theme.service';
           <router-outlet />
         </main>
       </div>
-    </div>
+    </lk-sidebar-provider>
   `,
 })
-export class ShellComponent implements OnInit {
+export class ShellComponent implements OnInit, OnDestroy {
   protected readonly rpc = inject(DaemonRpcService);
   protected readonly theme = inject(ThemeService);
-  private readonly tauri = inject(TauriBridgeService);
+  protected readonly tauri = inject(TauriBridgeService);
   private readonly router = inject(Router);
+  private readonly sidebarProvider = viewChild(LkSidebarProvider);
 
-  protected readonly sidebarCollapsed = signal(false);
+  protected readonly DashboardIcon = LucideLayoutDashboard;
+  protected readonly ExplorerIcon = LucideCompass;
+  protected readonly TasksIcon = LucideListChecks;
+  protected readonly RefreshIcon = LucideRefreshCw;
+
   protected readonly activeLabel = signal('Dashboard');
+
+  protected readonly themeIcon = computed(() => {
+    if (this.theme.mode() === 'system') return LucideMonitor;
+    return this.theme.isDark() ? LucideMoon : LucideSun;
+  });
+
+  protected readonly connectionIcon = computed(() => {
+    switch (this.rpc.connectionState()) {
+      case 'connected':
+        return LucideCheckCircle2;
+      case 'loading':
+        return LucideLoader2;
+      case 'error':
+        return LucideAlertTriangle;
+      default:
+        return LucideCircle;
+    }
+  });
+
+  protected readonly connectionBadgeVariant = computed<BadgeVariant>(() =>
+    this.rpc.connectionState() === 'connected' ? 'accent' : 'secondary',
+  );
+
+  protected readonly sidecarIcon = computed(() => {
+    switch (this.tauri.sidecarState()) {
+      case 'ready':
+        return LucideCheckCircle2;
+      case 'starting':
+        return LucideLoader2;
+      case 'error':
+        return LucideAlertTriangle;
+      default:
+        return LucideCircle;
+    }
+  });
+
+  protected readonly sidecarBadgeVariant = computed<BadgeVariant>(() => {
+    switch (this.tauri.sidecarState()) {
+      case 'ready':
+        return 'accent';
+      case 'error':
+        return 'destructive';
+      default:
+        return 'outline';
+    }
+  });
 
   protected connectionLabel(): string {
     switch (this.rpc.connectionState()) {
@@ -197,8 +327,8 @@ export class ShellComponent implements OnInit {
     }
   }
 
-  protected toggleSidebar(): void {
-    this.sidebarCollapsed.update((v) => !v);
+  protected closeMobileSidebar(): void {
+    this.sidebarProvider()?.sidebar.setOpenMobile(false);
   }
 
   ngOnInit(): void {
@@ -217,6 +347,10 @@ export class ShellComponent implements OnInit {
       void this.rpc.retry();
     });
     void this.rpc.connect();
+  }
+
+  ngOnDestroy(): void {
+    this.tauri.dispose();
   }
 
   private updateRouteLabel(url: string): void {

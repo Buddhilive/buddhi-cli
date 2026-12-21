@@ -1,6 +1,6 @@
 [package]
 name = "buddhi-desktop"
-version = "2.0.0-alpha.0"
+version = "2.0.0"
 description = "BuddhiAI CLI 2.0 desktop shell (build from source)"
 edition = "2021"
 

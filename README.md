@@ -91,7 +91,7 @@ buddhi daemon stop
 buddhi tui
 
 # Execute a headless /goal task with machine-readable JSON output
-buddhi exec --json --goal "Fix failing unit test" --verify "pytest"
+buddhi exec --json --goal "Fix failing unit test" --verify "pytest" --files src/app.py
 ```
 
 Web UI (`web-ui/`, Angular 22) and Desktop (`desktop/`, Tauri v2 build-from-source) connect to the same local daemon:
@@ -101,7 +101,7 @@ Web UI (`web-ui/`, Angular 22) and Desktop (`desktop/`, Tauri v2 build-from-sour
 cd web-ui && npm install && npm run build
 
 # Desktop (build from source)
-cd desktop && npm install && npm run check
+cd desktop && npm install && npm run check && npm run tauri:dev
 ```
 
 ### Code Graph & Blast Radius Analysis (`buddhi graph`)
@@ -155,7 +155,7 @@ Writes:
   overwrites a harness file you've already edited under `.agents/`, it only
   fills in what's missing.
 
-A `.buddhi/.gitignore` (ignoring `graphs/` and `docs/`) is created on first
+A `.buddhi/.gitignore` (ignoring `graphs/`, `docs/`, `site/`, `core.db*`, `daemon.pid`, and `daemon.json`) is created on first
 run so generated artifacts don't get committed to your project's own repo.
 Pass `--exclude` to add `.buddhi/` to `.git/info/exclude`, or `--exclude-all`
 to exclude both `.buddhi/` and `.agents/` locally without changing `.gitignore`.

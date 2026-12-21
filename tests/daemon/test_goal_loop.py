@@ -208,3 +208,72 @@ def test_goal_runner_handles_verify_timeout(
 
     assert result.status == "escalated"
     assert "timed out" in result.verification_output.lower()
+
+
+@requires_sqlite_vec
+def test_goal_runner_context_phase_enriches_prompt_with_graph_and_memory_within_8k(
+    tmp_git_workspace: Path, daemon_core_db: Any
+) -> None:
+    from buddhi.core.embeddings import HashTFIDFEmbeddingProvider
+    from buddhi.core.memory_engine import MemoryEngine
+    from buddhi.core.tool_attention import LazySchemaLoader, ToolVectorStore
+
+    provider = HashTFIDFEmbeddingProvider(dimension=768)
+    vector_store = ToolVectorStore(daemon_core_db, provider)
+    schema_loader = LazySchemaLoader(daemon_core_db)
+    memory_engine = MemoryEngine(daemon_core_db, provider)
+
+    with daemon_core_db.transaction() as conn:
+        conn.execute(
+            """
+            INSERT INTO graph_nodes (id, kind, name, summary, payload_json, updated_at)
+            VALUES (?, 'tool', ?, ?, ?, '2026-12-21T00:00:00Z')
+            """,
+            (
+                "tool:search_code",
+                "search_code",
+                "Search code graph symbols for target edits",
+                json.dumps({"name": "search_code", "parameters": {"query": "string"}}),
+            ),
+        )
+    vector_store.upsert_node_embedding(
+        "tool:search_code", "search_code Search code graph symbols for target edits"
+    )
+    memory_engine.create_note(
+        "Use strict WAL mode for concurrent SQLite access",
+        source_type="decision",
+        context_description="SQLite target edits",
+        keywords=["sqlite", "wal", "target"],
+        tags=["db"],
+    )
+
+    adapter = MockLiteRTAdapter(
+        responses=[_patch_json("target.py", "VALUE = 1", "VALUE = 99")]
+    )
+    verify_cmd = make_py_verify_cmd(
+        "from pathlib import Path; assert 'VALUE = 99' in Path('target.py').read_text(encoding='utf-8')"
+    )
+    runner = GoalRunner(
+        db=daemon_core_db,
+        workspace=tmp_git_workspace,
+        adapter=adapter,
+        memory_engine=memory_engine,
+        vector_store=vector_store,
+        schema_loader=schema_loader,
+    )
+    result = asyncio.run(
+        runner.run(
+            goal="Update target.py for sqlite wal search_code",
+            verify_cmd=verify_cmd,
+            target_files=["target.py"],
+            max_attempts=1,
+        )
+    )
+
+    assert result.status == "passed"
+    assert len(adapter.calls) == 1
+    window = adapter.calls[0]
+    rendered = "\n".join(m.content for m in window.messages)
+    assert window.total_tokens <= 8000
+    assert "search_code" in rendered
+    assert "Use strict WAL mode" in rendered

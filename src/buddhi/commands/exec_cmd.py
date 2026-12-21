@@ -121,12 +121,19 @@ def exec_cmd(
 
     try:
         with CoreDatabase(ws_root, embedding_dim=768) as db:
-            mem = MemoryEngine(db, HashTFIDFEmbeddingProvider(dimension=768))
+            from buddhi.core.tool_attention import LazySchemaLoader, ToolVectorStore
+
+            provider = HashTFIDFEmbeddingProvider(dimension=768)
+            mem = MemoryEngine(db, provider)
+            vector_store = ToolVectorStore(db, provider)
+            schema_loader = LazySchemaLoader(db)
             runner = GoalRunner(
                 db=db,
                 workspace=ws_root,
                 adapter=adapter,
                 memory_engine=mem,
+                vector_store=vector_store,
+                schema_loader=schema_loader,
             )
             result = asyncio.run(
                 runner.run(

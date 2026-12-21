@@ -65,7 +65,7 @@ buddhi-mcp = "buddhi.mcp.server:main"
 
 [project.optional-dependencies]
 mcp = ["mcp[cli]>=1.2.0,<2.0.0"]
-core = ["sqlite-vec", "pydantic>=2.0"]
+core = ["sqlite-vec>=0.1.9,<0.2.0", "pydantic>=2.0"]
 daemon = ["fastapi", "uvicorn", "websockets", "httpx", "pydantic>=2.0"]
 tui = ["textual", "websockets"]
 all = ["buddhi-ai[mcp,core,daemon,tui]"]
@@ -92,3 +92,19 @@ markers = [
     "live_litert: opt-in live smoke test requiring Gemma 4 E4B LiteRT-LM weights",
     "live_desktop: opt-in live smoke test requiring a Tauri v2 desktop build",
 ]
+
+[tool.mypy]
+mypy_path = ["src"]
+explicit_package_bases = true
+namespace_packages = true
+
+[[tool.mypy.overrides]]
+module = [
+    "conftest",
+    "textual.*",
+    "fastapi.*",
+    "uvicorn.*",
+    "websockets.*",
+    "sqlite_vec.*",
+]
+ignore_missing_imports = true

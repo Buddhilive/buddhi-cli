@@ -3,9 +3,26 @@
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from buddhi.core.errors import CoreError, SqliteVecNotInstalledError
+
+if TYPE_CHECKING:
+    from buddhi.core.tool_attention import LazySchemaLoader
+
+_SCHEMA_LOADERS: dict[Path, LazySchemaLoader] = {}
+_LOADER_LOCK = threading.Lock()
+
+
+def clear_schema_loader_cache(root_path: Path | None = None) -> None:
+    """Clear cached ``LazySchemaLoader`` instances (all or for one workspace)."""
+    with _LOADER_LOCK:
+        if root_path is None:
+            _SCHEMA_LOADERS.clear()
+        else:
+            _SCHEMA_LOADERS.pop(root_path.resolve(), None)
 
 
 def _resolve_root(root_path: Path | None) -> Path:
@@ -66,8 +83,13 @@ def execute_load_schema(
 
     ws_root = _resolve_root(root_path)
     try:
-        with CoreDatabase(ws_root, embedding_dim=768) as db:
-            loader = LazySchemaLoader(db)
+        with CoreDatabase(ws_root, embedding_dim=768) as db, _LOADER_LOCK:
+            loader = _SCHEMA_LOADERS.get(ws_root)
+            if loader is None:
+                loader = LazySchemaLoader(db)
+                _SCHEMA_LOADERS[ws_root] = loader
+            else:
+                loader.db = db
             schemas = loader.load_schemas(node_ids)
         return json.dumps(schemas, ensure_ascii=False)
     except SqliteVecNotInstalledError as exc:

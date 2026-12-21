@@ -49,7 +49,6 @@ class DaemonWSClient:
         backoff_initial_s: float = 0.5,
         backoff_max_s: float = 15.0,
         connect_fn: ConnectFn | None = None,
-        sleep_fn: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self.host = host
         self.port = port
@@ -59,7 +58,6 @@ class DaemonWSClient:
         self.backoff_initial_s = backoff_initial_s
         self.backoff_max_s = backoff_max_s
         self._connect_fn = connect_fn
-        self._sleep_fn = sleep_fn
 
         self.state: ConnectionState = "disconnected"
         self.session_id: str | None = None
@@ -230,7 +228,8 @@ class DaemonWSClient:
                         await self._handshake()
                         delay = self.backoff_initial_s
                         await self._set_state(
-                            "connected", f"Connected ({self.session_id or 'no-session'})"
+                            "connected",
+                            f"Connected ({self.session_id or 'no-session'})",
                         )
                         await reader
                     finally:

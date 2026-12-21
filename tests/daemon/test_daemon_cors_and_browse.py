@@ -130,7 +130,7 @@ def test_empty_query_browse_and_superseded_lineage(
         keywords=["new"],
         tags=["v2"],
     )
-    mem.supersede_note(old_note.id, new_note.id)
+    mem.supersede_note(old_note.id, new_note)
 
     app = create_app(
         tmp_git_workspace,
@@ -203,7 +203,7 @@ def test_goal_runner_emits_verify_stream_on_escalated(
     res = asyncio.run(
         runner.run(
             goal="Always fail check",
-            verify_cmd="python -c \"import sys; sys.exit(1)\"",
+            verify_cmd='python -c "import sys; sys.exit(1)"',
             target_files=[],
             max_attempts=2,
             on_event=_on_event,

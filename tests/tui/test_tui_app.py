@@ -47,7 +47,9 @@ def test_tui_context_meter_thresholds_phases_badge_and_goal_submit() -> None:
         def request_reconnect(self) -> None:
             return None
 
-        async def request(self, method: str, params: dict[str, Any] | None = None) -> Any:
+        async def request(
+            self, method: str, params: dict[str, Any] | None = None
+        ) -> Any:
             submitted.append((method, params or {}))
             return {"task_id": "task:abc", "status": "running"}
 
@@ -130,5 +132,43 @@ def test_tui_context_meter_thresholds_phases_badge_and_goal_submit() -> None:
             assert submitted[0][0] == "task.submit"
             assert submitted[0][1]["goal"] == "Repair bug"
             assert submitted[0][1]["target_files"] == ["src/x.py"]
+
+    asyncio.run(_run())
+
+
+@requires_tui
+def test_tui_disconnected_banner_escapes_rich_markup_brackets() -> None:
+    from textual.widgets import Static
+
+    from buddhi.tui.app import BuddhiTUIApp
+
+    class _StubClient:
+        state = "disconnected"
+        session_id = None
+        max_token_budget = 8000
+        on_notification: Any = None
+        on_state_change: Any = None
+
+        async def start(self) -> None:
+            return None
+
+        async def close(self) -> None:
+            return None
+
+        def request_reconnect(self) -> None:
+            return None
+
+    async def _run() -> None:
+        fake = _StubClient()
+        app = BuddhiTUIApp(client=fake)  # type: ignore[arg-type]
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            app.handle_state_change(
+                "disconnected", "[Errno 111] Connect call failed ['127.0.0.1']"
+            )
+            await pilot.pause()
+            banner = app.query_one("#disconnected-banner", Static)
+            assert banner.has_class("visible")
+            assert "[Errno 111]" in str(banner.render())
 
     asyncio.run(_run())

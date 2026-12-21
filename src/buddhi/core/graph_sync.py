@@ -165,7 +165,9 @@ def sync_capabilities_to_core(
             name = str(meta.get("name") or skill_md.parent.name).strip()
             if not name:
                 continue
-            desc = str(meta.get("description") or body.splitlines()[0] if body else "")
+            desc = str(
+                meta.get("description") or (body.splitlines()[0] if body else "")
+            )
             payload = json.dumps(
                 {
                     "name": name,
@@ -202,7 +204,9 @@ def sync_capabilities_to_core(
             name = str(meta.get("name") or agent_md.stem).strip()
             if not name:
                 continue
-            desc = str(meta.get("description") or body.splitlines()[0] if body else "")
+            desc = str(
+                meta.get("description") or (body.splitlines()[0] if body else "")
+            )
             payload = json.dumps(
                 {
                     "name": name,

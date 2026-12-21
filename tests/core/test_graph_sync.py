@@ -227,6 +227,37 @@ def test_capability_sync_indexes_skills_agents_and_mcp_tools(
 
 
 @requires_sqlite_vec
+def test_capability_sync_preserves_frontmatter_description_when_body_empty(
+    tmp_path: Path, core_db: CoreDatabase
+) -> None:
+    skill_dir = tmp_path / ".agents" / "skills" / "empty-body"
+    skill_dir.mkdir(parents=True)
+    (skill_dir / "SKILL.md").write_text(
+        "---\nname: empty-body\ndescription: Frontmatter-only skill description\n---\n",
+        encoding="utf-8",
+    )
+    agents_dir = tmp_path / ".agents" / "agents"
+    agents_dir.mkdir(parents=True)
+    (agents_dir / "empty-body.md").write_text(
+        "---\nname: empty-body\ndescription: Frontmatter-only agent description\n---\n",
+        encoding="utf-8",
+    )
+
+    stats = sync_capabilities_to_core(tmp_path, core_db)
+    assert stats.skills_synced == 1
+    assert stats.agents_synced == 1
+
+    skill_summary = core_db.conn.execute(
+        "SELECT summary FROM graph_nodes WHERE id = ?", ("skill:empty-body",)
+    ).fetchone()[0]
+    agent_summary = core_db.conn.execute(
+        "SELECT summary FROM graph_nodes WHERE id = ?", ("agent:empty-body",)
+    ).fetchone()[0]
+    assert skill_summary == "Frontmatter-only skill description"
+    assert agent_summary == "Frontmatter-only agent description"
+
+
+@requires_sqlite_vec
 def test_sync_missing_tree_graph_fails_cleanly_without_corrupting_core_db(
     tmp_path: Path, core_db: CoreDatabase
 ) -> None:

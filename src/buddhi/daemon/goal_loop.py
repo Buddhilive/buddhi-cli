@@ -31,6 +31,7 @@ from buddhi.scripts.rtk.runner import run_command_filtered
 if TYPE_CHECKING:
     from buddhi.core.db import CoreDatabase
     from buddhi.core.memory_engine import MemoryEngine
+    from buddhi.core.tool_attention import LazySchemaLoader, ToolVectorStore
 
 MAX_ERROR_SUMMARY_CHARS = 2000
 MAX_FULL_REPLACE_LINES = 200
@@ -339,6 +340,8 @@ class GoalRunner:
         adapter: ModelAdapter,
         *,
         memory_engine: MemoryEngine | None = None,
+        vector_store: ToolVectorStore | None = None,
+        schema_loader: LazySchemaLoader | None = None,
         verify_timeout: float = DEFAULT_VERIFY_TIMEOUT_S,
         max_token_budget: int = DEFAULT_MAX_TOKEN_BUDGET,
     ) -> None:
@@ -346,8 +349,66 @@ class GoalRunner:
         self.workspace = workspace.resolve()
         self.adapter = adapter
         self.memory_engine = memory_engine
+        self.vector_store = vector_store
+        self.schema_loader = schema_loader
         self.verify_timeout = verify_timeout
         self.max_token_budget = max_token_budget
+
+    def _build_enriched_context(self, goal: str) -> str:
+        """Retrieve relevant graph nodes, lazy schemas, and A-MEM notes within budget."""
+        from buddhi.core.errors import CoreError
+
+        max_total_chars = max(0, min(2800, self.max_token_budget // 3))
+        if max_total_chars == 0:
+            return ""
+
+        sections: list[str] = []
+        matched_ids: list[str] = []
+        with self.db.lock:
+            if self.vector_store is not None:
+                try:
+                    hits = self.vector_store.search(goal, top_k=5)
+                except (CoreError, ValueError):
+                    hits = []
+                if hits:
+                    lines = [f"- {h.kind} {h.name}: {h.summary}" for h in hits]
+                    sections.append(
+                        "Relevant graph/capability nodes:\n"
+                        + _cap_text("\n".join(lines), 800)
+                    )
+                    matched_ids = [
+                        h.id for h in hits if h.kind in {"tool", "skill", "code_symbol"}
+                    ][:3]
+
+            if self.schema_loader is not None and matched_ids:
+                try:
+                    schemas = self.schema_loader.load_schemas(matched_ids)
+                except (CoreError, ValueError):
+                    schemas = {}
+                if schemas:
+                    schema_text = json.dumps(schemas, ensure_ascii=False)
+                    sections.append(
+                        "Loaded capability schemas:\n"
+                        + _cap_text(redact_secrets(schema_text), 1200)
+                    )
+
+            if self.memory_engine is not None:
+                try:
+                    notes = self.memory_engine.recall(
+                        goal, top_k=3, include_archival=False
+                    )
+                except (CoreError, ValueError):
+                    notes = []
+                if notes:
+                    note_lines = [f"- {redact_secrets(str(n.content))}" for n in notes]
+                    sections.append(
+                        "Relevant memory notes:\n"
+                        + _cap_text("\n".join(note_lines), 800)
+                    )
+
+        if not sections:
+            return ""
+        return _cap_text("\n\n".join(sections), max_total_chars)
 
     def _insert_task_run(
         self,
@@ -502,10 +563,16 @@ class GoalRunner:
 
             # 1. Context phase
             if attempt == 1:
-                file_ctx = self._read_target_context(target_files, validator)
-                active_tokens = await _append_ctx(
-                    "user", f"Target context:\n{file_ctx}"
+                file_ctx = await asyncio.to_thread(
+                    self._read_target_context, target_files, validator
                 )
+                enriched_ctx = await asyncio.to_thread(
+                    self._build_enriched_context, goal
+                )
+                combined_ctx = f"Target context:\n{file_ctx}"
+                if enriched_ctx:
+                    combined_ctx = f"{combined_ctx}\n\n{enriched_ctx}"
+                active_tokens = await _append_ctx("user", combined_ctx)
             else:
                 active_tokens = await _append_ctx(
                     "user",

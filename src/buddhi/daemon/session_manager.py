@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from buddhi import __version__
 from buddhi.core.context_manager import DEFAULT_MAX_TOKEN_BUDGET, ContextManager
 from buddhi.core.db import CoreDatabase
 from buddhi.core.embeddings import HashTFIDFEmbeddingProvider
@@ -284,6 +285,8 @@ class SessionManager:
             workspace=self.workspace,
             adapter=self.adapter,
             memory_engine=self.memory_engine,
+            vector_store=self.vector_store,
+            schema_loader=self.schema_loader,
             verify_timeout=self.verify_timeout,
         )
 
@@ -337,7 +340,7 @@ class SessionManager:
                     "protocolVersion": "2.0",
                     "serverInfo": {
                         "name": "buddhi-daemon",
-                        "version": "2.0.0-phase3",
+                        "version": __version__,
                         "instance_id": self.instance_id,
                     },
                     "capabilities": {"streaming": True, "localOnly": True},

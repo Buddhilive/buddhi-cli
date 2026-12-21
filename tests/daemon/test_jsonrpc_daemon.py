@@ -239,6 +239,58 @@ def test_daemon_ws_outbox_overflow_returns_1013(
     assert conn.close_code == 1013
 
 
+@requires_daemon
+@requires_sqlite_vec
+def test_daemon_startup_syncs_tree_graph_and_reports_release_version(
+    tmp_git_workspace: Path, daemon_core_db: Any
+) -> None:
+    from fastapi.testclient import TestClient  # type: ignore[import-not-found]
+
+    from buddhi import __version__
+    from buddhi.daemon.server import create_app
+    from buddhi.graph.model import CodeGraph, GraphNode
+    from buddhi.persist.sqlite_writer import write_sqlite
+
+    graph_db = tmp_git_workspace / ".buddhi" / "graphs" / "tree-graph.db"
+    graph_db.parent.mkdir(parents=True, exist_ok=True)
+    cg = CodeGraph()
+    cg.add_node(
+        GraphNode(
+            id="file:target.py",
+            kind="file",
+            name="target.py",
+            qualified_name="target.py",
+            file_path="target.py",
+            start_line=1,
+        )
+    )
+    write_sqlite(cg, graph_db, root_path=str(tmp_git_workspace))
+
+    app = create_app(
+        tmp_git_workspace,
+        db=daemon_core_db,
+        adapter=MockLiteRTAdapter(),
+        write_descriptor=False,
+    )
+    assert app.version == __version__
+    assert "phase" not in app.version
+
+    with TestClient(app) as client:
+        row = daemon_core_db.conn.execute(
+            "SELECT id FROM graph_nodes WHERE id = ?", ("file:target.py",)
+        ).fetchone()
+        assert row is not None
+
+        resp = client.post(
+            "/rpc",
+            json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+        )
+        assert resp.status_code == 200
+        info = resp.json()["result"]["serverInfo"]
+        assert info["version"] == __version__
+        assert "phase" not in info["version"]
+
+
 def test_daemon_cli_cleans_stale_descriptor(tmp_path: Path) -> None:
     buddhi_dir = tmp_path / ".buddhi"
     buddhi_dir.mkdir(parents=True)
