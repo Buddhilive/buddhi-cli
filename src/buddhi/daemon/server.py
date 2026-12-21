@@ -6,6 +6,7 @@ import asyncio
 import datetime
 import json
 import os
+import re
 import tempfile
 import uuid
 from collections.abc import AsyncIterator
@@ -19,6 +20,7 @@ from fastapi import (  # type: ignore[import-not-found]
     WebSocket,
     WebSocketDisconnect,
 )
+from fastapi.middleware.cors import CORSMiddleware  # type: ignore[import-not-found]
 from fastapi.responses import JSONResponse  # type: ignore[import-not-found]
 
 from buddhi.core.db import CoreDatabase
@@ -92,19 +94,16 @@ def _is_allowed_host(host_header: str | None) -> bool:
     return host_only in LOOPBACK_HOSTS or host_only == "testserver"
 
 
+ALLOWED_ORIGIN_REGEX = (
+    r"^(https?://(localhost|127\.0\.0\.1|tauri\.localhost)(:\d+)?|tauri://localhost)$"
+)
+_ALLOWED_ORIGIN_RE = re.compile(ALLOWED_ORIGIN_REGEX, re.IGNORECASE)
+
+
 def _is_allowed_origin(origin_header: str | None) -> bool:
     if not origin_header:
         return True
-    lower = origin_header.strip().lower()
-    return lower.startswith(
-        (
-            "http://127.0.0.1",
-            "https://127.0.0.1",
-            "http://localhost",
-            "https://localhost",
-            "tauri://localhost",
-        )
-    )
+    return bool(_ALLOWED_ORIGIN_RE.match(origin_header.strip()))
 
 
 def create_app(
@@ -161,7 +160,14 @@ def create_app(
                 if current is not None and current.instance_id == instance_id:
                     remove_daemon_descriptor(ws_root)
 
-    app = FastAPI(title="buddhi-daemon", version="2.0.0-phase3", lifespan=lifespan)
+    app = FastAPI(title="buddhi-daemon", version="2.0.0-phase4", lifespan=lifespan)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origin_regex=ALLOWED_ORIGIN_REGEX,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Content-Type", "Accept"],
+        allow_credentials=False,
+    )
     app.state.session_manager = manager
 
     @app.get("/health")
@@ -337,4 +343,20 @@ def run_daemon(
     import uvicorn
 
     app = create_app(workspace, host=host, port=port)
-    uvicorn.run(app, host=host, port=port, log_level="info")
+    manager: SessionManager = app.state.session_manager
+    config = uvicorn.Config(app, host=host, port=port, log_level="info")
+    server = uvicorn.Server(config)
+
+    async def _serve() -> None:
+        async def _watch_shutdown() -> None:
+            await manager.shutdown_requested.wait()
+            server.should_exit = True
+
+        watcher = asyncio.create_task(_watch_shutdown())
+        try:
+            await server.serve()
+        finally:
+            watcher.cancel()
+            await asyncio.gather(watcher, return_exceptions=True)
+
+    asyncio.run(_serve())

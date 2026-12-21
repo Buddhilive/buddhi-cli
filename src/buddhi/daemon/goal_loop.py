@@ -496,6 +496,7 @@ class GoalRunner:
                 await _emit_event(on_event, "server.warning", warn)
             return status.active_tokens
 
+        last_tokens = 0
         for attempt in range(1, max_attempts + 1):
             attempts_used = attempt
 
@@ -577,6 +578,7 @@ class GoalRunner:
                 continue
 
             # 4. Verify phase (RTK-compressed, shell=False, timeout-protected)
+            last_tokens = window.total_tokens
             await _emit_phase(
                 "verify",
                 window.total_tokens,
@@ -681,6 +683,11 @@ class GoalRunner:
             last_diff=diff_summary,
             last_error_summary=capped_error,
             completed=True,
+        )
+        await _emit_phase(
+            "verify",
+            last_tokens,
+            f"Verification ESCALATED after {attempts_used} attempt(s).",
         )
         return GoalResult(
             task_id=tid,

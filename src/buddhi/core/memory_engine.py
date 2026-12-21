@@ -320,14 +320,84 @@ class MemoryEngine:
         *,
         top_k: int = 5,
         include_archival: bool = False,
+        include_superseded: bool = False,
     ) -> list[RecallResult]:
-        """Search active ``memory_notes`` semantically + lexically (plus optional evicted messages)."""
+        """Search ``memory_notes`` semantically + lexically (plus optional archival/superseded)."""
         if top_k < 1:
             return []
 
+        superseded_clause = "" if include_superseded else "AND mn.superseded_by IS NULL"
+        bare_superseded_clause = (
+            "" if include_superseded else "WHERE superseded_by IS NULL"
+        )
+        lex_superseded_clause = (
+            "" if include_superseded else "superseded_by IS NULL AND"
+        )
+
+        if not query.strip():
+            browse_rows = self.db.conn.execute(
+                f"""
+                SELECT id, content, context_description, source_type,
+                       keywords_json, tags_json, linked_note_ids_json,
+                       superseded_by, created_at, updated_at
+                FROM memory_notes
+                {bare_superseded_clause}
+                ORDER BY updated_at DESC
+                LIMIT ?
+                """,
+                (top_k,),
+            ).fetchall()
+            results = [
+                RecallResult(
+                    id=str(row["id"]),
+                    source="memory_note",
+                    content=str(row["content"]),
+                    context_description=str(row["context_description"]),
+                    score=1.0,
+                    metadata={
+                        "source_type": str(row["source_type"]),
+                        "keywords": json.loads(row["keywords_json"]),
+                        "tags": json.loads(row["tags_json"]),
+                        "linked_note_ids": json.loads(row["linked_note_ids_json"]),
+                        "superseded_by": row["superseded_by"],
+                        "created_at": str(row["created_at"]),
+                        "updated_at": str(row["updated_at"]),
+                    },
+                )
+                for row in browse_rows
+            ]
+            if include_archival and len(results) < top_k:
+                evicted_rows = self.db.conn.execute(
+                    """
+                    SELECT id, session_id, role, content, created_at
+                    FROM recall_messages
+                    WHERE is_evicted = 1
+                    ORDER BY id DESC
+                    LIMIT ?
+                    """,
+                    (top_k - len(results),),
+                ).fetchall()
+                for row in evicted_rows:
+                    rid = f"recall:{row['id']}"
+                    results.append(
+                        RecallResult(
+                            id=rid,
+                            source="archival_message",
+                            content=str(row["content"]),
+                            context_description=f"Evicted {row['role']} message (session {row['session_id']})",
+                            score=0.5,
+                            metadata={
+                                "session_id": str(row["session_id"]),
+                                "role": str(row["role"]),
+                                "created_at": str(row["created_at"]),
+                            },
+                        )
+                    )
+            return results[:top_k]
+
         note_count = int(
             self.db.conn.execute(
-                "SELECT COUNT(*) FROM memory_notes WHERE superseded_by IS NULL"
+                f"SELECT COUNT(*) FROM memory_notes {bare_superseded_clause}"
             ).fetchone()[0]
         )
         results_by_key: dict[tuple[str, str], RecallResult] = {}
@@ -346,13 +416,14 @@ class MemoryEngine:
             )
             if has_nonzero_vec and k_fetch > 0:
                 sem_rows = self.db.conn.execute(
-                    """
+                    f"""
                     SELECT mn.id, mn.content, mn.context_description, mn.source_type,
                            mn.keywords_json, mn.tags_json, mn.linked_note_ids_json,
+                           mn.superseded_by, mn.created_at, mn.updated_at,
                            ne.distance
                     FROM node_embeddings AS ne
                     JOIN memory_notes AS mn ON mn.id = ne.node_id
-                    WHERE ne.embedding MATCH ? AND k = ? AND mn.superseded_by IS NULL
+                    WHERE ne.embedding MATCH ? AND k = ? {superseded_clause}
                     ORDER BY ne.distance ASC
                     LIMIT ?
                     """,
@@ -373,17 +444,20 @@ class MemoryEngine:
                             "keywords": json.loads(row["keywords_json"]),
                             "tags": json.loads(row["tags_json"]),
                             "linked_note_ids": json.loads(row["linked_note_ids_json"]),
+                            "superseded_by": row["superseded_by"],
+                            "created_at": str(row["created_at"]),
+                            "updated_at": str(row["updated_at"]),
                         },
                     )
 
             pattern = f"%{_escape_like(query)}%"
             lex_rows = self.db.conn.execute(
-                """
+                f"""
                 SELECT id, content, context_description, source_type,
-                       keywords_json, tags_json, linked_note_ids_json
+                       keywords_json, tags_json, linked_note_ids_json,
+                       superseded_by, created_at, updated_at
                 FROM memory_notes
-                WHERE superseded_by IS NULL
-                  AND (
+                WHERE {lex_superseded_clause} (
                       content LIKE ? ESCAPE '\\'
                       OR context_description LIKE ? ESCAPE '\\'
                       OR keywords_json LIKE ? ESCAPE '\\'
@@ -417,6 +491,9 @@ class MemoryEngine:
                             "keywords": json.loads(row["keywords_json"]),
                             "tags": json.loads(row["tags_json"]),
                             "linked_note_ids": json.loads(row["linked_note_ids_json"]),
+                            "superseded_by": row["superseded_by"],
+                            "created_at": str(row["created_at"]),
+                            "updated_at": str(row["updated_at"]),
                         },
                     )
 

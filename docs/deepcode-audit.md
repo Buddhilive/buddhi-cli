@@ -218,6 +218,8 @@ In non-TTY mode, auto-deny interactive approval prompts and write an actionable 
 
 ## 4. Tauri v2 Desktop Sidecar Lifecycle
 
+> **Phase 4 Implementation Note:** In `019-multi-surface-clients`, the desktop shell (`desktop/src-tauri/src/sidecar.rs`) communicates with the Phase 3 Python daemon over loopback HTTP/WS (`http://127.0.0.1:7420/health`, `POST /rpc`, `ws://127.0.0.1:7420/ws`), attaching to an already-healthy daemon or spawning `buddhi daemon start --host 127.0.0.1 --port 7420`. This supersedes the piped-stdio framing described below.
+
 The desktop app wraps the Angular 22 frontend and manages the local Python daemon as a child sidecar process.
 
 ### 4.1 Lifecycle States

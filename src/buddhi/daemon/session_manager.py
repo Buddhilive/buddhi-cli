@@ -173,6 +173,20 @@ class SessionManager:
 
     def _health_sync(self) -> dict[str, Any]:
         ok, detail = self.adapter.is_available()
+        active_tokens = 0
+        active_session_id: str | None = None
+        with self.db.lock:
+            row = self.db.conn.execute(
+                """
+                SELECT session_id, active_token_count
+                FROM session_state
+                ORDER BY updated_at DESC
+                LIMIT 1
+                """
+            ).fetchone()
+            if row is not None:
+                active_session_id = str(row["session_id"])
+                active_tokens = int(row["active_token_count"])
         return {
             "status": "draining" if self.draining else "ok",
             "draining": self.draining,
@@ -186,6 +200,8 @@ class SessionManager:
             "ws_clients": self.client_count,
             "db_path": str(self.db.db_path),
             "max_token_budget": DEFAULT_MAX_TOKEN_BUDGET,
+            "active_tokens": active_tokens,
+            "active_session_id": active_session_id,
         }
 
     def _create_session_sync(self, max_token_budget: int) -> dict[str, Any]:
@@ -237,11 +253,18 @@ class SessionManager:
         return {"nodes": nodes, "edges": edges}
 
     def _search_memory_sync(
-        self, query: str, top_k: int, include_archival: bool
+        self,
+        query: str,
+        top_k: int,
+        include_archival: bool,
+        include_superseded: bool = False,
     ) -> dict[str, Any]:
         with self.db.lock:
             hits = self.memory_engine.recall(
-                query, top_k=top_k, include_archival=include_archival
+                query,
+                top_k=top_k,
+                include_archival=include_archival,
+                include_superseded=include_superseded,
             )
         return {"notes": [h.to_dict() for h in hits]}
 
@@ -374,10 +397,15 @@ class SessionManager:
                 raise ValueError("query must be a string")
             top_k = int(params.get("top_k", 5))
             include_archival = bool(params.get("include_archival", False))
+            include_superseded = bool(params.get("include_superseded", False))
             return ok_response(
                 req.id,
                 await asyncio.to_thread(
-                    self._search_memory_sync, query, top_k, include_archival
+                    self._search_memory_sync,
+                    query,
+                    top_k,
+                    include_archival,
+                    include_superseded,
                 ),
             )
 

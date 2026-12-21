@@ -87,6 +87,41 @@ class ToolVectorStore:
             allowed = ", ".join(sorted(ALLOWED_ATTENTION_KINDS))
             raise ValueError(f"Invalid kind {kind!r}; expected one of: {allowed}")
 
+        if not query.strip():
+            if kind is not None:
+                rows = self.db.conn.execute(
+                    """
+                    SELECT id, kind, name, summary, reliability_score, 0.0 AS distance
+                    FROM graph_nodes
+                    WHERE kind = ?
+                    ORDER BY updated_at DESC, name ASC
+                    LIMIT ?
+                    """,
+                    (kind, top_k),
+                ).fetchall()
+            else:
+                rows = self.db.conn.execute(
+                    """
+                    SELECT id, kind, name, summary, reliability_score, 0.0 AS distance
+                    FROM graph_nodes
+                    WHERE kind != 'memory_note'
+                    ORDER BY updated_at DESC, name ASC
+                    LIMIT ?
+                    """,
+                    (top_k,),
+                ).fetchall()
+            return [
+                ToolSearchResult(
+                    id=str(r["id"]),
+                    kind=str(r["kind"]),
+                    name=str(r["name"]),
+                    summary=str(r["summary"]),
+                    reliability_score=float(r["reliability_score"]),
+                    distance=0.0,
+                )
+                for r in rows
+            ]
+
         total_rows = int(
             self.db.conn.execute("SELECT COUNT(*) FROM node_embeddings").fetchone()[0]
         )
