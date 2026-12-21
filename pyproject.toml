@@ -1,6 +1,6 @@
 [project]
 name = "buddhi-ai"
-version = "1.1.0"
+version = "2.0.0"
 description = "Turn a codebase into a code graph and a grounded AI coding agent harness."
 readme = "README.md"
 license = "MIT"
@@ -88,3 +88,7 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "live_litert: opt-in live smoke test requiring Gemma 4 E4B LiteRT-LM weights",
+    "live_desktop: opt-in live smoke test requiring a Tauri v2 desktop build",
+]

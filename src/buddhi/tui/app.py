@@ -6,10 +6,14 @@ import shlex
 from typing import Any, ClassVar
 
 from rich.markup import escape
-from textual.app import App, ComposeResult
-from textual.binding import Binding
-from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.widgets import Input, Static
+from textual.app import App, ComposeResult  # type: ignore[import-not-found]
+from textual.binding import Binding  # type: ignore[import-not-found]
+from textual.containers import (  # type: ignore[import-not-found]
+    Horizontal,
+    Vertical,
+    VerticalScroll,
+)
+from textual.widgets import Input, Static  # type: ignore[import-not-found]
 
 from buddhi.daemon.protocol import (
     DEFAULT_DAEMON_HOST,

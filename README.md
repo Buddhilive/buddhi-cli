@@ -26,6 +26,14 @@ The idea: point Buddhi AI CLI at a project, and it gives Antigravity:
   - `buddhi_memory` — Query, read, remember, and validate OKF v0.2 + Claude Code memory concepts with path-scoped glob filtering and 5-hop `@path` import recursion.
   - `check_contrast` — WCAG 2.x color contrast ratio checker for AI UI generation (supporting multi-pair tokens, strictness profiles, and CSS triage).
   - `verify_a11y` — Deterministic A11Y.md static gate auditing source anti-patterns, release evidence completeness, and verification independence.
+  - `buddhi_attention_route` — Phase 1 compact capability routing returning `{id, kind, name, summary}` without full schemas.
+  - `buddhi_load_schema` — Phase 2 LRU-cached schema loader returning full `payload_json` only for requested node IDs.
+  - `buddhi_memory_recall` — Semantic/lexical recall over active A-MEM `memory_notes` and optional evicted archival messages.
+  - `buddhi_delegate_task` — Delegated `/goal` task runner via local daemon (or in-process fallback) with explicit `verify_cmd` gating and bounded escalation digest.
+- **BuddhiAI CLI 2.0 Runtime & Multi-Surface Clients**:
+  - **SQLite + `sqlite-vec` Core Substrate (`src/buddhi/core/`)**: Dual-DB architecture keeping `.buddhi/graphs/tree-graph.db` intact while projecting symbols, capabilities, A-MEM notes, 8K-budgeted context windows, and task runs into `.buddhi/core.db`.
+  - **Local Daemon & Headless Worker (`buddhi daemon`, `buddhi exec --json`)**: Shared loopback JSON-RPC 2.0 HTTP/WebSocket daemon (`127.0.0.1:7420`) driving Gemma 4 E4B via LiteRT-LM CLI.
+  - **Terminal UI (`buddhi tui`)**, **Angular 22 Web UI (`web-ui/`)**, and **Tauri v2 Desktop (`desktop/`)** thin clients over the shared daemon API.
 - An **OKF v0.2 & Claude Code Memory Layer** providing structured, budget-bounded per-project memory (`buddhi memory`), automatic legacy migration, and SDD integration.
 - An **A11Y.md Accessibility System** providing an always-on rule (`a11y.md`), 31 component pattern guides (`guide-*.md`), governance templates (`REPORT.md`, `EXCEPTIONS.md`, `A11Y-DECISIONS.md`), static gate auditing (`buddhi scripts verify-a11y`), and SDD memory promotion.
 - An **Anti-Slop Filter Suite** (`antislop`, `antislop-ui`, `antislop-copywriting`, `antislop-human`, `antislop-layoutmobile`, `antislop-code`) preventing generic AI slop in UI, text, and code comments.
@@ -53,6 +61,10 @@ Requires Python 3.10+.
 
 ```sh
 pip install "buddhi-ai[mcp]"
+# Or install BuddhiAI CLI 2.0 extras:
+pip install "buddhi-ai[core,daemon,tui]"
+# Or everything:
+pip install "buddhi-ai[all]"
 ```
 
 Or, if you prefer an isolated tool install:
@@ -66,6 +78,31 @@ uv tool install "buddhi-ai[mcp]"
 This installs both the `buddhi` CLI command and the `buddhi-mcp` Stdio server entrypoint.
 
 ## Usage
+
+### BuddhiAI CLI 2.0 Daemon, TUI & Headless Worker
+
+```sh
+# Manage the shared local JSON-RPC 2.0 / WebSocket daemon (default 127.0.0.1:7420)
+buddhi daemon start --port 7420
+buddhi daemon status --json
+buddhi daemon stop
+
+# Launch the split-pane terminal UI with live 8K context meter
+buddhi tui
+
+# Execute a headless /goal task with machine-readable JSON output
+buddhi exec --json --goal "Fix failing unit test" --verify "pytest"
+```
+
+Web UI (`web-ui/`, Angular 22) and Desktop (`desktop/`, Tauri v2 build-from-source) connect to the same local daemon:
+
+```sh
+# Web UI
+cd web-ui && npm install && npm run build
+
+# Desktop (build from source)
+cd desktop && npm install && npm run check
+```
 
 ### Code Graph & Blast Radius Analysis (`buddhi graph`)
 

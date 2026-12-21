@@ -11,8 +11,8 @@ _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost"})
 
 def _load_tui_app() -> type:
     """Import ``BuddhiTUIApp`` lazily so core CLI installs remain lightweight."""
-    import textual  # noqa: F401
-    import websockets  # noqa: F401
+    import textual  # type: ignore[import-not-found] # noqa: F401
+    import websockets  # type: ignore[import-not-found] # noqa: F401
 
     from buddhi.tui.app import BuddhiTUIApp
 

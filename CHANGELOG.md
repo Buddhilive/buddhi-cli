@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-21
+
+### Added
+- **SQLite + `sqlite-vec` Core Substrate (`src/buddhi/core/`)**:
+  - Added `.buddhi/core.db` (WAL mode, `busy_timeout=5000`, `BEGIN IMMEDIATE` transactions, `foreign_keys=ON`) alongside the unchanged Schema v2 `.buddhi/graphs/tree-graph.db`.
+  - Added `sync_code_graph_to_core` and `sync_capabilities_to_core` projectors (`src/buddhi/core/graph_sync.py`) indexing code symbols, `.agents/skills/`, `.agents/agents/`, and MCP tools.
+  - Added two-phase lazy tool attention (`ToolVectorStore` + LRU `LazySchemaLoader` in `src/buddhi/core/tool_attention.py`).
+  - Added MemGPT-style 8,000-token context paging manager (`src/buddhi/core/context_manager.py`) with 70% warning (`5600`) and 95% eviction/summarization (`7600`).
+  - Added A-MEM / Mem0 linked memory engine with soft superseding and OKF v0.2 bridge (`src/buddhi/core/memory_engine.py`).
+- **LiteRT-LM Daemon, `/goal` Loop & `buddhi-mcp` v2 Tools (`src/buddhi/daemon/`, `src/buddhi/mcp/`)**:
+  - Added Gemma 4 E4B `LiteRTLMAdapter` and deterministic `MockLiteRTAdapter` (`src/buddhi/daemon/litert_adapter.py`).
+  - Added `GoalRunner` `/goal` verification loop with RTK compression, patch safety validation, and bounded escalation digest (`src/buddhi/daemon/goal_loop.py`).
+  - Added loopback JSON-RPC 2.0 HTTP/WebSocket daemon (`buddhi daemon start|stop|status`) and headless worker (`buddhi exec --json`).
+  - Added 4 new `buddhi-mcp` tools while preserving all v1 tools: `buddhi_attention_route`, `buddhi_load_schema`, `buddhi_memory_recall`, and `buddhi_delegate_task`.
+- **Multi-Surface Clients (`src/buddhi/tui/`, `web-ui/`, `desktop/`)**:
+  - Added split-pane Terminal UI (`buddhi tui`) with live 8K context meter, phase-grouped stream log, and `DaemonWSClient`.
+  - Added Angular 22 Web UI (`web-ui/`) with Dashboard, Memory & Graph Explorer, and Task Trace views meeting WCAG 2.2 AA static gates.
+  - Added build-from-source Tauri v2 Desktop wrapper (`desktop/`) managing `buddhi daemon` as a sidecar.
+- **Phase 5 Verification & E2E Test Suites (`tests/e2e/`)**:
+  - Added `tests/e2e/test_lazy_attention_savings.py` verifying `>=70%` per-turn schema token reduction across `>=30` capability nodes.
+  - Added `tests/e2e/test_delegation_contract.py` verifying both `passed` and bounded `escalated` contracts with opt-in `@pytest.mark.live_litert`.
+  - Added `tests/e2e/test_multi_surface_concurrency.py` verifying concurrent TUI, Web UI, Desktop, and `buddhi-mcp` clients alongside `sync_code_graph_to_core` with zero `SQLITE_BUSY` errors.
+  - Registered `live_litert` and `live_desktop` custom pytest markers in `pyproject.toml`.
+
+### Changed
+- Bumped package version from `1.1.0` to `2.0.0`.
+- Added optional dependency extras in `pyproject.toml`: `[core]`, `[daemon]`, `[tui]`, and `[all]`.
+
 ## [1.0.0] - 2026-10-30
 
 ### Added
