@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -56,7 +58,8 @@ class LiteRTClient:
         model: str,
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None = None,
-        on_delta: Callable[[str], None] | None = None,
+        on_delta: Callable[[str], Any] | None = None,
+        cancel_event: asyncio.Event | None = None,
     ) -> ChatResult:
         body: dict[str, Any] = {
             "model": model,
@@ -73,6 +76,9 @@ class LiteRTClient:
         async with self._client.stream("POST", "/v1/chat/completions", json=body) as resp:
             resp.raise_for_status()
             async for line in resp.aiter_lines():
+                if cancel_event is not None and cancel_event.is_set():
+                    finish_reason = "interrupted"
+                    break
                 if not line or not line.startswith("data:"):
                     continue
                 raw = line[5:].strip()
@@ -93,7 +99,9 @@ class LiteRTClient:
                 if isinstance(content, str) and content:
                     parts.append(content)
                     if on_delta is not None:
-                        on_delta(content)
+                        res = on_delta(content)
+                        if inspect.isawaitable(res):
+                            await res
                 for tc in delta.get("tool_calls") or []:
                     idx = int(tc.get("index", 0))
                     fn = tc.get("function") or {}

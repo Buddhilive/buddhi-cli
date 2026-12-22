@@ -62,17 +62,24 @@ async def run_headless_exec(
         chosen_model = model or cfg.default_model_file.removesuffix(".litertlm")
 
         if detach:
+            turn = container.repos.create_turn(thread.id, prompt, model_id=chosen_model)
             print(
                 json.dumps(
                     {
                         "threadId": thread.id,
-                        "turnId": "",
+                        "turnId": turn.id,
                         "status": "running",
                         "detached": True,
                     }
                 )
             )
             return EXIT_OK
+
+        if as_json:
+            async def _ndjson_broadcaster(method: str, params: dict[str, Any]) -> None:
+                print(json.dumps({"method": method, "params": params}), flush=True)
+
+            container.event_bus.register_broadcaster(_ndjson_broadcaster)
 
         outcome = await container.runner.run_turn(
             thread_id=thread.id,

@@ -815,6 +815,96 @@ class Repositories:
             ).fetchall()
         return [_row_to_workflow_run(r) for r in rows]
 
+    def upsert_workflow_stage(
+        self,
+        workflow_run_id: str,
+        stage_name: str,
+        stage_index: int,
+        *,
+        status: str,
+        output: dict[str, Any] | None = None,
+        error_text: str | None = None,
+    ) -> str:
+        now = utc_now_iso()
+        with self.db.write_tx() as conn:
+            existing = conn.execute(
+                "SELECT id FROM workflow_stages WHERE workflow_run_id = ? AND stage_name = ?",
+                (workflow_run_id, stage_name),
+            ).fetchone()
+            if existing is None:
+                sid = new_id("wfs")
+                conn.execute(
+                    """
+                    INSERT INTO workflow_stages (
+                        id, workflow_run_id, stage_index, stage_name, status,
+                        output_json, error_text, started_at, completed_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        sid,
+                        workflow_run_id,
+                        stage_index,
+                        stage_name,
+                        status,
+                        json.dumps(output or {}),
+                        error_text,
+                        now if status == "running" else None,
+                        now if status in {"completed", "failed", "skipped"} else None,
+                    ),
+                )
+                return sid
+            sid = str(existing["id"])
+            conn.execute(
+                """
+                UPDATE workflow_stages
+                SET status = ?,
+                    output_json = COALESCE(?, output_json),
+                    error_text = COALESCE(?, error_text),
+                    started_at = CASE
+                        WHEN ? = 'running' THEN COALESCE(started_at, ?)
+                        ELSE started_at
+                    END,
+                    completed_at = CASE
+                        WHEN ? IN ('completed', 'failed', 'skipped') THEN ?
+                        ELSE completed_at
+                    END
+                WHERE id = ?
+                """,
+                (
+                    status,
+                    json.dumps(output) if output is not None else None,
+                    error_text,
+                    status,
+                    now,
+                    status,
+                    now,
+                    sid,
+                ),
+            )
+            return sid
+
+    def list_workflow_stages(self, workflow_run_id: str) -> list[dict[str, Any]]:
+        with self.db.read_conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM workflow_stages WHERE workflow_run_id = ? ORDER BY stage_index ASC",
+                (workflow_run_id,),
+            ).fetchall()
+        return [
+            {
+                "id": r["id"],
+                "workflow_run_id": r["workflow_run_id"],
+                "stage_name": r["stage_name"],
+                "stage_index": int(r["stage_index"]),
+                "status": r["status"],
+                "output": json.loads(r["output_json"]),
+                "error_text": r["error_text"],
+                "started_at": r["started_at"],
+                "completed_at": r["completed_at"],
+            }
+            for r in rows
+        ]
+
     def create_automation(
         self,
         *,

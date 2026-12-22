@@ -27,3 +27,5 @@
 - `guide-toasts-notifications`: Standing `<div role="status" aria-live="polite" class="sr-only">` region present for coarse state transitions (no `aria-live` on streaming tokens).
 - `guide-modals`: Native `<dialog aria-modal="true">` in `LkDialogComponent` (`showModal()`, Escape close handling, no redundant `role="dialog"`).
 - `guide-forms`: Explicit `<label for="...">` bindings (including `sr-only` labels for compact composer/inline forms) on chat, goals, workflows, and automations pages.
+- `guide-form-controls`: Native `<input type="checkbox">` wrapped in explicit `<label>` for the Paper2Code dry-run toggle in `workflows-page.component.ts`.
+- `guide-loading-skeleton`: Active streaming assistant turns expose `aria-busy="true"` alongside a keyboard-reachable Stop generating button in `chat-page.component.ts`.

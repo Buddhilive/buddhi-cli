@@ -54,7 +54,7 @@ def render_launchd_plist(cfg: BuddhiConfig) -> str:
 def render_windows_task_xml(cfg: BuddhiConfig) -> str:
     args = f"-m buddhi serve --host {cfg.daemon_host} --port {cfg.daemon_port}"
     return (
-        '<?xml version="1.0" encoding="UTF-16"?>\n'
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">\n'
         "  <Triggers><LogonTrigger><Enabled>true</Enabled></LogonTrigger></Triggers>\n"
         "  <Settings><RestartOnFailure>"

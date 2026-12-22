@@ -20,7 +20,7 @@ import { LkCardComponent } from '../../components/ui/card.component';
       </header>
 
       <lk-card heading="Start Paper2Code Run">
-        <form class="flex flex-col gap-2 sm:flex-row" (ngSubmit)="startRun()">
+        <form class="flex flex-col gap-2 sm:flex-row sm:items-center" (ngSubmit)="startRun()">
           <label for="wf-title" class="sr-only">Workflow title</label>
           <input
             id="wf-title"
@@ -29,6 +29,10 @@ import { LkCardComponent } from '../../components/ui/card.component';
             placeholder="Paper or spec title..."
             class="flex-1 rounded-md border bg-[var(--input)] px-3 py-2 text-sm"
           />
+          <label class="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
+            <input type="checkbox" name="dryRun" [(ngModel)]="dryRun" />
+            Dry run
+          </label>
           <lk-button type="submit" variant="primary" [disabled]="!title.trim()">Run Pipeline</lk-button>
         </form>
       </lk-card>
@@ -54,6 +58,7 @@ export class WorkflowsPageComponent implements OnInit {
   protected readonly store = inject(WorkspaceStoreService);
   private readonly rpc = inject(RpcClientService);
   protected title = '';
+  protected dryRun = false;
 
   ngOnInit(): void {
     void this.store.refreshWorkflows();
@@ -61,7 +66,7 @@ export class WorkflowsPageComponent implements OnInit {
 
   protected async startRun(): Promise<void> {
     if (!this.rpc.connected() || !this.title.trim()) return;
-    await this.rpc.call('workflow/run', { title: this.title.trim(), dry_run: true });
+    await this.rpc.call('workflow/run', { title: this.title.trim(), dry_run: this.dryRun });
     this.title = '';
     await this.store.refreshWorkflows();
   }

@@ -12,6 +12,7 @@ from buddhi.core.tools.filesystem import (
     tool_write_file,
 )
 from buddhi.core.tools.git import tool_git_diff, tool_git_log, tool_git_status
+from buddhi.core.tools.mcp_bridge import McpToolBridge
 from buddhi.core.tools.terminal import run_terminal_command
 
 TOOL_SCHEMAS: list[dict[str, Any]] = [
@@ -94,6 +95,8 @@ async def execute_tool(
     name: str,
     args: dict[str, Any],
     workspace: Path,
+    *,
+    mcp_bridge: McpToolBridge | None = None,
 ) -> dict[str, Any]:
     if name == "read_file":
         return tool_read_file(workspace, str(args.get("path", "")))
@@ -111,4 +114,9 @@ async def execute_tool(
         return tool_git_log(workspace, int(args.get("count", 10)))
     if name == "terminal_exec":
         return await run_terminal_command(str(args.get("command", "")), workspace)
+    parsed_mcp = McpToolBridge.parse_mcp_tool_name(name)
+    if parsed_mcp is not None:
+        server_name, tool_name = parsed_mcp
+        bridge = mcp_bridge or McpToolBridge(workspace)
+        return await bridge.call_tool(server_name, tool_name, args, workspace=workspace)
     return {"error": f"Unknown tool: {name}"}

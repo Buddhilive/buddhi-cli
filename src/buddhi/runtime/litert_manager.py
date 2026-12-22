@@ -108,7 +108,7 @@ class LiteRTManager:
             ]
             kwargs: dict[str, Any] = {
                 "stdout": subprocess.DEVNULL,
-                "stderr": subprocess.PIPE,
+                "stderr": subprocess.DEVNULL,
                 "text": True,
             }
             if os.name == "nt":

@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RpcClientService } from '../../core/rpc/rpc-client.service';
 import { A11yAnnouncerService } from '../../core/state/a11y-announcer.service';
@@ -11,6 +11,7 @@ interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   text: string;
+  streaming?: boolean;
 }
 
 @Component({
@@ -27,7 +28,13 @@ interface ChatMessage {
           <lk-badge [tone]="rpc.connected() ? 'accent' : 'danger'">
             {{ rpc.connected() ? 'Daemon connected' : 'Disconnected' }}
           </lk-badge>
-          <lk-button variant="outline" size="sm" (click)="inspectorOpen.set(!inspectorOpen())">
+          <lk-button
+            variant="outline"
+            size="sm"
+            [attr.aria-expanded]="inspectorOpen()"
+            aria-controls="workspace-inspector"
+            (click)="inspectorOpen.set(!inspectorOpen())"
+          >
             {{ inspectorOpen() ? 'Hide Inspector' : 'Show Inspector' }}
           </lk-button>
         </div>
@@ -46,7 +53,7 @@ interface ChatMessage {
               </p>
             } @else {
               @for (msg of messages(); track msg.id) {
-                <article class="space-y-1">
+                <article class="space-y-1" [attr.aria-busy]="msg.streaming ? 'true' : null">
                   <div class="text-xs font-semibold text-[var(--primary-text)]">
                     {{ msg.role === 'user' ? 'You' : 'Buddhi' }}
                   </div>
@@ -66,14 +73,20 @@ interface ChatMessage {
               placeholder="Ask Buddhi about your workspace..."
               class="flex-1 rounded-lg border bg-[var(--input)] p-2 text-sm text-[var(--foreground)]"
             ></textarea>
-            <lk-button type="submit" variant="primary" [disabled]="sending() || !promptText.trim()">
-              {{ sending() ? 'Sending...' : 'Send' }}
-            </lk-button>
+            @if (sending()) {
+              <lk-button type="button" variant="destructive" (click)="stopGenerating()">
+                Stop generating
+              </lk-button>
+            } @else {
+              <lk-button type="submit" variant="primary" [disabled]="!promptText.trim()">
+                Send
+              </lk-button>
+            }
           </form>
         </div>
 
         @if (inspectorOpen()) {
-          <aside aria-label="Workspace inspector" class="space-y-3 lg:col-span-4">
+          <aside id="workspace-inspector" aria-label="Workspace inspector" class="space-y-3 lg:col-span-4">
             <lk-card heading="Git Diff / Status">
               <lk-button variant="outline" size="sm" (click)="loadStatus()">Refresh status</lk-button>
               <pre class="mt-2 max-h-48 overflow-auto rounded bg-[var(--muted)] p-2 text-xs">{{ gitStatusText() || 'Click refresh to inspect workspace status.' }}</pre>
@@ -98,7 +111,26 @@ export class ChatPageComponent {
   protected readonly sending = signal(false);
   protected readonly inspectorOpen = signal(true);
   protected readonly gitStatusText = signal('');
+  protected readonly activeTurnId = signal<string | null>(null);
   protected promptText = '';
+  private activeAssistantMsgId: string | null = null;
+
+  constructor() {
+    effect(() => {
+      const ev = this.rpc.lastEvent();
+      if (!ev || ev.method !== 'item.delta' || !this.activeAssistantMsgId) return;
+      const delta = typeof ev.params['delta'] === 'string' ? ev.params['delta'] : '';
+      const turnId = typeof ev.params['turn_id'] === 'string' ? ev.params['turn_id'] : null;
+      if (turnId) {
+        this.activeTurnId.set(turnId);
+      }
+      if (!delta) return;
+      const targetId = this.activeAssistantMsgId;
+      this.messages.update((msgs) =>
+        msgs.map((m) => (m.id === targetId ? { ...m, text: m.text + delta } : m))
+      );
+    });
+  }
 
   protected async send(): Promise<void> {
     const prompt = this.promptText.trim();
@@ -106,6 +138,7 @@ export class ChatPageComponent {
     this.promptText = '';
     this.messages.update((m) => [...m, { id: `u-${Date.now()}`, role: 'user', text: prompt }]);
     this.sending.set(true);
+    this.announcer.announce('Generating response.');
     try {
       let threadId = this.store.activeThreadId();
       if (!threadId && this.rpc.connected()) {
@@ -117,15 +150,28 @@ export class ChatPageComponent {
         this.store.activeThreadId.set(threadId);
       }
       if (this.rpc.connected() && threadId) {
-        const res = await this.rpc.call<{ final_text?: string }>('turn/start', {
+        const assistantId = `a-${Date.now()}`;
+        this.activeAssistantMsgId = assistantId;
+        this.messages.update((m) => [
+          ...m,
+          { id: assistantId, role: 'assistant', text: '', streaming: true },
+        ]);
+        const res = await this.rpc.call<{ final_text?: string; turn_id?: string }>('turn/start', {
           thread_id: threadId,
           prompt,
         });
-        this.messages.update((m) => [
-          ...m,
-          { id: `a-${Date.now()}`, role: 'assistant', text: res.final_text ?? '(Completed)' },
-        ]);
-        this.announcer.announce('Buddhi finished responding.');
+        this.messages.update((msgs) =>
+          msgs.map((m) =>
+            m.id === assistantId
+              ? {
+                  ...m,
+                  text: m.text || res.final_text || '(Completed)',
+                  streaming: false,
+                }
+              : m
+          )
+        );
+        this.announcer.announce('Response ready.');
       } else {
         this.messages.update((m) => [
           ...m,
@@ -138,8 +184,17 @@ export class ChatPageComponent {
         this.announcer.announce('Daemon is not connected.');
       }
     } finally {
+      this.activeAssistantMsgId = null;
+      this.activeTurnId.set(null);
       this.sending.set(false);
     }
+  }
+
+  protected async stopGenerating(): Promise<void> {
+    const turnId = this.activeTurnId();
+    if (!this.rpc.connected() || !turnId) return;
+    await this.rpc.call('turn/interrupt', { turn_id: turnId });
+    this.announcer.announce('Generation stopped.');
   }
 
   protected async loadStatus(): Promise<void> {

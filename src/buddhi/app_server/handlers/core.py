@@ -100,6 +100,11 @@ def register_core_handlers(container: AppContainer) -> None:
             model=str(model) if model else None,
         )
 
+    async def turn_interrupt(params: dict[str, Any]) -> dict[str, Any]:
+        turn_id = str(params["turn_id"])
+        interrupted = container.runner.interrupt_turn(turn_id)
+        return {"turn_id": turn_id, "interrupted": interrupted}
+
     async def event_replay(params: dict[str, Any]) -> dict[str, Any]:
         return container.repos.replay_events(
             after_seq=int(params.get("after_seq", 0)),
@@ -118,6 +123,9 @@ def register_core_handlers(container: AppContainer) -> None:
             str(params["approval_id"]),
             str(params["decision"]),
             reason=params.get("reason"),
+            turn_id=params.get("turn_id"),
+            call_id=params.get("call_id"),
+            args_hash=params.get("args_hash"),
         )
 
     # Models (LiteRT-LM)
@@ -196,6 +204,23 @@ def register_core_handlers(container: AppContainer) -> None:
 
     async def terminal_exec(params: dict[str, Any]) -> dict[str, Any]:
         cmd = str(params["command"])
+        raw_tid = params.get("thread_id")
+        thread_id = str(raw_tid) if raw_tid else ""
+        if not thread_id or container.repos.get_thread(thread_id) is None:
+            proj = container.repos.upsert_project(str(container.workspace))
+            thread_id = container.repos.create_thread(
+                project_id=proj.id, title="Terminal command", source="web"
+            ).id
+        allowed, reason = await container.approvals.request_approval(
+            thread_id=thread_id,
+            turn_id=params.get("turn_id"),
+            call_id=params.get("call_id"),
+            tool_name="terminal_exec",
+            args={"command": cmd},
+            workspace=container.workspace,
+        )
+        if not allowed:
+            raise RpcError(INVALID_PARAMS, f"Terminal command denied: {reason}")
         return await run_terminal_command(cmd, container.workspace)
 
     for name, fn in [
@@ -209,6 +234,7 @@ def register_core_handlers(container: AppContainer) -> None:
         ("thread/get", thread_get),
         ("thread/delete", thread_delete),
         ("turn/start", turn_start),
+        ("turn/interrupt", turn_interrupt),
         ("task.submit", turn_start),
         ("event/replay", event_replay),
         ("approval/list", approval_list),

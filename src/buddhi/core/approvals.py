@@ -64,14 +64,23 @@ class ApprovalService:
         self.repos = repos
         self.event_bus = event_bus
         self.non_tty = non_tty
-        self._pending: dict[str, tuple[asyncio.Future[tuple[bool, str]], str]] = {}
+        self._pending: dict[
+            str, tuple[asyncio.Future[tuple[bool, str]], str | None, str | None, str]
+        ] = {}
         self._session_allows: set[tuple[str, str]] = set()
+
+    @staticmethod
+    def _resolve_target(raw_path: Any, workspace: Path) -> Path:
+        candidate = Path(str(raw_path))
+        if not candidate.is_absolute():
+            candidate = workspace / candidate
+        return Path(os.path.realpath(str(candidate)))
 
     def classify_risk(self, tool_name: str, args: dict[str, Any], workspace: Path) -> RiskLevel:
         if tool_name in _READ_ONLY_TOOLS:
             raw_path = args.get("path")
             if raw_path:
-                target = Path(os.path.realpath(str(raw_path)))
+                target = self._resolve_target(raw_path, workspace)
                 ws = Path(os.path.realpath(str(workspace)))
                 if not target.is_relative_to(ws):
                     return RiskLevel.HIGH_RISK
@@ -89,14 +98,15 @@ class ApprovalService:
 
         raw_path = args.get("path")
         if raw_path:
-            target_str = os.path.realpath(str(raw_path)).replace("\\", "/")
+            target_path = self._resolve_target(raw_path, workspace)
+            target_str = str(target_path).replace("\\", "/")
             ws_str = os.path.realpath(str(workspace)).replace("\\", "/")
             buddhi_str = os.path.realpath(str(get_buddhi_home())).replace("\\", "/")
             if target_str.startswith(buddhi_str):
                 return RiskLevel.HIGH_RISK
             if any(seg in target_str for seg in _PROTECTED_SEGMENTS):
                 return RiskLevel.HIGH_RISK
-            if not Path(target_str).is_relative_to(Path(ws_str)):
+            if not target_path.is_relative_to(Path(ws_str)):
                 return RiskLevel.HIGH_RISK
 
         return RiskLevel.MUTATING_WORKSPACE
@@ -145,7 +155,8 @@ class ApprovalService:
 
         loop = asyncio.get_running_loop()
         future: asyncio.Future[tuple[bool, str]] = loop.create_future()
-        self._pending[record.id] = (future, args_digest(args))
+        digest = args_digest(args)
+        self._pending[record.id] = (future, turn_id, call_id, digest)
 
         if self.event_bus is not None:
             await self.event_bus.emit(
@@ -158,7 +169,7 @@ class ApprovalService:
                     "tool_name": tool_name,
                     "risk_level": risk.value,
                     "args_summary": summary,
-                    "args_hash": args_digest(args),
+                    "args_hash": digest,
                 },
                 thread_id=thread_id,
                 turn_id=turn_id,
@@ -179,10 +190,23 @@ class ApprovalService:
         decision: str,
         *,
         reason: str | None = None,
+        turn_id: str | None = None,
+        call_id: str | None = None,
+        args_hash: str | None = None,
     ) -> dict[str, Any]:
         """Resolve a pending approval (`approved_once`, `approved_session`, `denied`)."""
         if decision not in {"approved_once", "approved_session", "denied"}:
             raise ValueError(f"Invalid approval decision: {decision!r}")
+        pending = self._pending.get(approval_id)
+        if pending is not None:
+            _, expected_turn_id, expected_call_id, expected_hash = pending
+            if turn_id is not None and turn_id != expected_turn_id:
+                raise ValueError("Approval binding mismatch: turn_id does not match.")
+            if call_id is not None and call_id != expected_call_id:
+                raise ValueError("Approval binding mismatch: call_id does not match.")
+            if args_hash is not None and args_hash != expected_hash:
+                raise ValueError("Approval binding mismatch: args_hash does not match.")
+
         record = self.repos.resolve_approval(
             approval_id, status=decision, decided_by="user", reason=reason
         )
@@ -194,9 +218,9 @@ class ApprovalService:
         ):
             self._session_allows.add((record.thread_id, record.tool_name))
 
-        pending = self._pending.pop(approval_id, None)
-        if pending is not None:
-            future, _ = pending
+        resolved_pending = self._pending.pop(approval_id, None)
+        if resolved_pending is not None:
+            future = resolved_pending[0]
             if not future.done():
                 allowed = decision in {"approved_once", "approved_session"}
                 future.set_result((allowed, reason or decision))
