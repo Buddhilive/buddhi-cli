@@ -76,7 +76,28 @@ class ApprovalService:
             candidate = workspace / candidate
         return Path(os.path.realpath(str(candidate)))
 
-    def classify_risk(self, tool_name: str, args: dict[str, Any], workspace: Path) -> RiskLevel:
+    def classify_risk(
+        self,
+        tool_name: str,
+        args: dict[str, Any],
+        workspace: Path,
+        *,
+        read_only_hint: bool | None = None,
+        destructive_hint: bool | None = None,
+        explicit_risk_level: str | None = None,
+    ) -> RiskLevel:
+        if explicit_risk_level in {r.value for r in RiskLevel}:
+            return RiskLevel(explicit_risk_level)
+        if destructive_hint is True:
+            return RiskLevel.HIGH_RISK
+        if read_only_hint is True and tool_name.startswith("mcp__"):
+            raw_path = args.get("path")
+            if raw_path:
+                target = self._resolve_target(raw_path, workspace)
+                ws = Path(os.path.realpath(str(workspace)))
+                if not target.is_relative_to(ws):
+                    return RiskLevel.HIGH_RISK
+            return RiskLevel.READ_ONLY
         if tool_name in _READ_ONLY_TOOLS:
             raw_path = args.get("path")
             if raw_path:

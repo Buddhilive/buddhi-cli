@@ -16,6 +16,10 @@ class McpServerSpec:
     scope: str = "project"
 
 
+_REJECTED_KEYS = frozenset({"url", "oauth", "endpoint", "baseUrl", "baseurl", "headers", "auth"})
+_REJECTED_TRANSPORTS = frozenset({"http", "https", "sse", "streamable-http", "ws", "wss"})
+
+
 def load_mcp_config(path: Path, scope: str) -> tuple[dict[str, McpServerSpec], list[str]]:
     """Load local stdio MCP servers, rejecting remote/OAuth definitions with warnings."""
     servers: dict[str, McpServerSpec] = {}
@@ -33,7 +37,8 @@ def load_mcp_config(path: Path, scope: str) -> tuple[dict[str, McpServerSpec], l
         if not isinstance(spec, dict):
             warnings.append(f"Skipping invalid MCP entry {name!r} in {path}")
             continue
-        if "url" in spec or "oauth" in spec:
+        transport = str(spec.get("transport", "stdio")).strip().lower()
+        if any(key in spec for key in _REJECTED_KEYS) or transport in _REJECTED_TRANSPORTS:
             warnings.append(f"Skipping remote/OAuth MCP server {name!r} (local stdio only)")
             continue
         command = spec.get("command")

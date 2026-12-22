@@ -45,24 +45,28 @@ class AuthManager:
         session_ttl_s: float = 12 * 3600.0,
         idle_ttl_s: float = 2 * 3600.0,
         max_pending_tickets: int = 16,
+        allow_testserver: bool = True,
     ) -> None:
         self.port = port
         self.ticket_ttl_s = ticket_ttl_s
         self.session_ttl_s = session_ttl_s
         self.idle_ttl_s = idle_ttl_s
         self.max_pending_tickets = max_pending_tickets
+        self.allow_testserver = allow_testserver
         self._tickets: dict[str, PendingTicket] = {}
         self._sessions: dict[str, SessionRecord] = {}
         self.local_token: str = secrets.token_urlsafe(32)
         self._local_token_hash: str = _sha256_hex(self.local_token)
 
     def allowed_hosts(self) -> set[str]:
-        return {
+        hosts = {
             f"127.0.0.1:{self.port}",
             f"localhost:{self.port}",
             f"[::1]:{self.port}",
-            "testserver",
         }
+        if self.allow_testserver:
+            hosts.add("testserver")
+        return hosts
 
     def allowed_origins(self) -> set[str]:
         return {

@@ -89,6 +89,8 @@ class BuddhiConfig(BaseModel):
     normal_pool_size: int = Field(default=8, ge=1)
     slow_pool_size: int = Field(default=4, ge=1)
     theme: Literal["light", "dark", "system"] = "dark"
+    capability_subgraph_mode: bool = False
+    capability_token_budget: int = Field(default=1500, ge=256)
 
     @field_validator("daemon_host", "litert_host")
     @classmethod
@@ -163,6 +165,8 @@ def write_default_config(config: BuddhiConfig | None = None) -> Path:
             f"speculative_decoding = {str(cfg.speculative_decoding).lower()}\n"
             f"context_budget = {cfg.context_budget}\n"
             f'theme = "{cfg.theme}"\n'
+            f"capability_subgraph_mode = {str(cfg.capability_subgraph_mode).lower()}\n"
+            f"capability_token_budget = {cfg.capability_token_budget}\n"
         )
         path.write_text(content, encoding="utf-8")
     return path

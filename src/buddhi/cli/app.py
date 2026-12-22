@@ -17,6 +17,7 @@ from buddhi.agents_loader.discovery import discover_agents_assets
 from buddhi.agents_loader.hooks import HookTrustGate, compute_hook_bundle_digest
 from buddhi.app_server.server import create_app
 from buddhi.cli.automation_cmds import register_automation_cli
+from buddhi.cli.capability_cmds import register_capability_cli
 from buddhi.config import load_config, read_daemon_state, write_default_config
 from buddhi.core.container import AppContainer
 from buddhi.core.headless import EXIT_ERROR, EXIT_INTERRUPTED, EXIT_OK, run_headless_exec
@@ -36,7 +37,8 @@ workflow_app = typer.Typer(help="Run Paper2Code multi-stage workflows.")
 automation_app = typer.Typer(help="Manage scheduled automations.")
 schedule_app = typer.Typer(help="Manage recurring task schedules.")
 skill_app = typer.Typer(help="Inspect discovered .agents/ skills.")
-mcp_app = typer.Typer(help="Inspect local stdio MCP servers.")
+mcp_app = typer.Typer(help="Inspect and serve local stdio MCP servers.")
+capability_app = typer.Typer(help="Manage and inspect the Unified Capability Graph.")
 approval_app = typer.Typer(help="List and respond to pending tool approvals.")
 plugin_app = typer.Typer(help="Inspect and toggle discovered .agents/ plugins.")
 session_app = typer.Typer(help="List, inspect, or delete local conversation sessions.")
@@ -49,10 +51,12 @@ app.add_typer(automation_app, name="automation")
 app.add_typer(schedule_app, name="schedule")
 app.add_typer(skill_app, name="skill")
 app.add_typer(mcp_app, name="mcp")
+app.add_typer(capability_app, name="capability")
 app.add_typer(approval_app, name="approval")
 app.add_typer(plugin_app, name="plugin")
 app.add_typer(session_app, name="session")
 register_automation_cli(app, workflow_app, automation_app, schedule_app)
+register_capability_cli(capability_app)
 
 
 def _launch_tui() -> None:
@@ -384,6 +388,79 @@ def mcp_list_cmd() -> None:
             indent=2,
         )
     )
+
+
+@mcp_app.command("trust")
+def mcp_trust_cmd() -> None:
+    """Approve workspace `.agents/mcp_config.json` SHA-256 digest for local introspection."""
+    from buddhi.capabilities.ingestion import McpTrustGate
+
+    cfg = load_config()
+    db = DatabaseManager(cfg.db_path)
+    db.initialize()
+    try:
+        gate = McpTrustGate(Repositories(db))
+        digest = gate.approve(Path.cwd())
+        typer.echo(json.dumps({"trusted": True, "mcp_config_sha256": digest}, indent=2))
+    finally:
+        db.close()
+
+
+@mcp_app.command("serve")
+def mcp_serve_cmd(
+    mode: str = typer.Option("capability", "--mode", help="capability | legacy"),
+    transport: str = typer.Option("stdio", "--transport", help="stdio | http"),
+    host: str = typer.Option("127.0.0.1", "--host", help="Loopback bind host (http only)"),
+    port: int = typer.Option(7421, "--port", help="Loopback bind port (http only)"),
+    promote_tools: bool = typer.Option(
+        False, "--promote-tools", help="Emit notifications/tools/list_changed on hydration"
+    ),
+) -> None:
+    """Start the local-only Unified Capability Graph MCP server."""
+    from buddhi.config import validate_loopback_host
+    from buddhi.mcp_server.http_transport import create_mcp_http_app
+    from buddhi.mcp_server.server import run_mcp_stdio
+
+    if mode not in {"capability", "legacy"}:
+        typer.echo(f"Invalid --mode {mode!r}; expected capability or legacy.", err=True)
+        raise typer.Exit(code=EXIT_ERROR)
+    if transport not in {"stdio", "http"}:
+        typer.echo(f"Invalid --transport {transport!r}; expected stdio or http.", err=True)
+        raise typer.Exit(code=EXIT_ERROR)
+
+    cfg = load_config()
+    container = AppContainer(cfg, workspace=Path.cwd(), non_tty=True)
+    container.start_sync()
+
+    if transport == "stdio":
+        try:
+            asyncio.run(
+                run_mcp_stdio(container, mode=mode, promote_tools=promote_tools)
+            )
+        finally:
+            container.db.close()
+        return
+
+    safe_host = validate_loopback_host(host)
+    asyncio.run(container.capabilities.sync_workspace(introspect_mcp=True))
+    http_app, auth = create_mcp_http_app(
+        container,
+        host=safe_host,
+        port=port,
+        mode=mode,
+        promote_tools=promote_tools,
+    )
+    typer.echo(
+        json.dumps(
+            {"url": f"http://{safe_host}:{port}/mcp", "bearer_token": auth.local_token},
+            indent=2,
+        ),
+        err=True,
+    )
+    try:
+        uvicorn.run(http_app, host=safe_host, port=port, log_level="warning")
+    finally:
+        container.db.close()
 
 
 @service_app.command("install")

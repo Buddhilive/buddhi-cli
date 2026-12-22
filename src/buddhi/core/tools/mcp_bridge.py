@@ -14,13 +14,49 @@ from buddhi.agents_loader.mcp_config import McpServerSpec
 MAX_FRAME_BYTES = 1024 * 1024
 
 
+_ALLOWED_ENV_KEYS = frozenset(
+    {
+        "PATH",
+        "HOME",
+        "USERPROFILE",
+        "SYSTEMROOT",
+        "COMSPEC",
+        "TEMP",
+        "TMP",
+        "PATHEXT",
+        "LANG",
+        "WINDIR",
+        "SYSTEMDRIVE",
+    }
+)
+_DENIED_EXTRA_PREFIXES = ("BUDDHI_", "DYLD_")
+_DENIED_EXTRA_KEYS = frozenset(
+    {
+        "LD_PRELOAD",
+        "LD_LIBRARY_PATH",
+        "PYTHONPATH",
+        "PYTHONSTARTUP",
+        "NODE_OPTIONS",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "NO_PROXY",
+    }
+)
+
+
 def _sanitized_env(extra: dict[str, str]) -> dict[str, str]:
     env = {
         k: v
         for k, v in os.environ.items()
-        if not (k.upper().startswith("BUDDHI_") and "TOKEN" in k.upper())
+        if k.upper() in _ALLOWED_ENV_KEYS or k.upper().startswith("LC_")
     }
-    env.update(extra)
+    for k, v in extra.items():
+        ku = k.upper()
+        if ku in _DENIED_EXTRA_KEYS or ku.startswith(_DENIED_EXTRA_PREFIXES):
+            continue
+        env[k] = v
+    env.setdefault("HF_HUB_OFFLINE", "1")
     return env
 
 
@@ -48,6 +84,7 @@ class McpToolBridge:
             stderr=asyncio.subprocess.DEVNULL,
             cwd=str(self.workspace),
             env=_sanitized_env(server.env),
+            limit=MAX_FRAME_BYTES,
         )
         assert proc.stdin is not None and proc.stdout is not None
         responses: list[dict[str, Any]] = []
@@ -58,7 +95,10 @@ class McpToolBridge:
                     raise ValueError("MCP request exceeds 1 MiB frame cap")
                 proc.stdin.write(payload)
                 await proc.stdin.drain()
-                line = await asyncio.wait_for(proc.stdout.readline(), timeout=self.timeout_s)
+                try:
+                    line = await asyncio.wait_for(proc.stdout.readline(), timeout=self.timeout_s)
+                except ValueError as exc:
+                    raise ValueError("MCP response exceeds 1 MiB frame cap") from exc
                 if not line:
                     break
                 if len(line) > MAX_FRAME_BYTES:
@@ -94,8 +134,13 @@ class McpToolBridge:
             ],
         )
         if len(responses) < 2:
-            return []
-        result = responses[1].get("result") or {}
+            raise RuntimeError(
+                f"MCP server '{server.name}' closed before returning tools/list"
+            )
+        reply = responses[1]
+        if "error" in reply and reply["error"] is not None:
+            raise RuntimeError(f"MCP server '{server.name}' tools/list error: {reply['error']}")
+        result = reply.get("result") or {}
         tools = result.get("tools") or []
         return tools if isinstance(tools, list) else []
 

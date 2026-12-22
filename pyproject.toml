@@ -64,6 +64,7 @@ asyncio_default_fixture_loop_scope = "function"
 markers = [
     "smoke: end-to-end smoke checks",
     "live_llm: requires local litert-lm binary and Gemma 4 E4B weights",
+    "benchmark: quantitative performance and token-reduction benchmarks",
 ]
 
 [tool.ruff]

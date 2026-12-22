@@ -10,8 +10,11 @@ from buddhi.agents_loader.parsers import (
     AgentPresetAsset,
     RuleAsset,
     SkillAsset,
+    WorkflowAsset,
     parse_agent_preset_file,
+    parse_rule_file,
     parse_skill_file,
+    parse_workflow_file,
 )
 from buddhi.config import get_agents_home
 
@@ -22,6 +25,7 @@ BUILTIN_AGENTS_DIR = Path(__file__).resolve().parent.parent / "builtin_agents"
 class DiscoveredAgentsAssets:
     skills: list[SkillAsset] = field(default_factory=list)
     rules: list[RuleAsset] = field(default_factory=list)
+    workflows: list[WorkflowAsset] = field(default_factory=list)
     agents: list[AgentPresetAsset] = field(default_factory=list)
     mcp_servers: dict[str, McpServerSpec] = field(default_factory=dict)
     memory_index: Path | None = None
@@ -45,6 +49,7 @@ def discover_agents_assets(workspace: Path) -> DiscoveredAgentsAssets:
     """Discover skills, rules, agents, memory, hooks, and MCP canonically from `.agents/`."""
     skills_by_name: dict[str, SkillAsset] = {}
     rules_by_name: dict[str, RuleAsset] = {}
+    workflows_by_name: dict[str, WorkflowAsset] = {}
     agents_by_name: dict[str, AgentPresetAsset] = {}
     mcp_servers: dict[str, McpServerSpec] = {}
     warnings: list[str] = []
@@ -76,12 +81,18 @@ def discover_agents_assets(workspace: Path) -> DiscoveredAgentsAssets:
         if rules_dir.exists():
             for rule_md in sorted(rules_dir.glob("*.md")):
                 try:
-                    content = rule_md.read_text(encoding="utf-8")
-                    rules_by_name[rule_md.name] = RuleAsset(
-                        name=rule_md.name, path=rule_md, scope=scope, content=content
-                    )
-                except OSError as exc:
+                    rules_by_name[rule_md.name] = parse_rule_file(rule_md, scope)
+                except Exception as exc:
                     warnings.append(f"Unreadable rule {rule_md}: {exc}")
+
+        workflows_dir = base / "workflows"
+        if workflows_dir.exists():
+            for wf_md in sorted(workflows_dir.glob("*.md")):
+                try:
+                    wf_asset = parse_workflow_file(wf_md, scope)
+                    workflows_by_name[wf_asset.name] = wf_asset
+                except Exception as exc:
+                    warnings.append(f"Malformed workflow {wf_md}: {exc}")
 
         agents_dir = base / "agents"
         if agents_dir.exists():
@@ -122,6 +133,7 @@ def discover_agents_assets(workspace: Path) -> DiscoveredAgentsAssets:
     return DiscoveredAgentsAssets(
         skills=list(skills_by_name.values()),
         rules=list(rules_by_name.values()),
+        workflows=list(workflows_by_name.values()),
         agents=list(agents_by_name.values()),
         mcp_servers=mcp_servers,
         memory_index=memory_index,

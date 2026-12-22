@@ -1,22 +1,28 @@
-"""Standards-compliant MCP stdio server (`buddhi-mcp`)."""
+"""Standards-compliant MCP stdio server (`buddhi-mcp` & `buddhi mcp serve`)."""
 
 from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
 from buddhi import __version__
 from buddhi.agents_loader.discovery import discover_agents_assets
 from buddhi.app_server.dispatcher import RpcDispatcher
-from buddhi.app_server.protocol import INVALID_PARAMS, RpcError
+from buddhi.app_server.protocol import INVALID_PARAMS, RpcError, RpcNotification
 from buddhi.app_server.stdio import serve_stdio
 from buddhi.config import load_config
 from buddhi.core.container import AppContainer
 from buddhi.core.goal_engine import GoalEngine
 from buddhi.core.tools.filesystem import tool_read_file
 from buddhi.core.tools.git import tool_git_diff, tool_git_status
+from buddhi.mcp_server.capability_tools import (
+    CAPABILITY_META_TOOLS,
+    PromotedToolRegistry,
+    dispatch_capability_meta_tool,
+)
 
 MCP_TOOLS: list[dict[str, Any]] = [
     {
@@ -82,14 +88,33 @@ def _text_result(payload: Any, *, is_error: bool = False) -> dict[str, Any]:
     }
 
 
-def register_mcp_handlers(dispatcher: RpcDispatcher, container: AppContainer) -> None:
+def register_mcp_handlers(
+    dispatcher: RpcDispatcher,
+    container: AppContainer,
+    *,
+    mode: str = "legacy",
+    promote_tools: bool = False,
+    session_id: str = "mcp-default",
+    notify_cb: Callable[[RpcNotification], Awaitable[None]] | None = None,
+) -> PromotedToolRegistry:
     """Register MCP 2024-11-05 JSON-RPC 2.0 handlers onto a dispatcher."""
+    promoted = PromotedToolRegistry()
+
+    async def notify_list_changed() -> None:
+        if notify_cb is not None:
+            await notify_cb(RpcNotification(method="notifications/tools/list_changed", params={}))
 
     async def mcp_initialize(params: dict[str, Any]) -> dict[str, Any]:
         return {
             "protocolVersion": "2024-11-05",
-            "capabilities": {"tools": {"listChanged": False}},
-            "serverInfo": {"name": "buddhi-mcp", "version": __version__},
+            "capabilities": {
+                "tools": {"listChanged": bool(promote_tools and mode == "capability")}
+            },
+            "serverInfo": {
+                "name": "buddhi-mcp",
+                "version": __version__,
+                "mode": mode,
+            },
         }
 
     async def mcp_initialized(params: dict[str, Any]) -> dict[str, Any]:
@@ -99,6 +124,11 @@ def register_mcp_handlers(dispatcher: RpcDispatcher, container: AppContainer) ->
         return {}
 
     async def mcp_tools_list(params: dict[str, Any]) -> dict[str, Any]:
+        if mode == "capability":
+            tools = list(CAPABILITY_META_TOOLS)
+            if promote_tools:
+                tools.extend(promoted.list_tools(session_id))
+            return {"tools": tools}
         return {"tools": MCP_TOOLS}
 
     async def mcp_tools_call(params: dict[str, Any]) -> dict[str, Any]:
@@ -106,6 +136,27 @@ def register_mcp_handlers(dispatcher: RpcDispatcher, container: AppContainer) ->
         arguments = params.get("arguments") or {}
         if not isinstance(arguments, dict):
             raise RpcError(INVALID_PARAMS, "Tool arguments must be an object.")
+
+        if mode == "capability":
+            meta_result = await dispatch_capability_meta_tool(
+                container.capabilities,
+                name,
+                arguments,
+                session_id=session_id,
+                promote_tools=promote_tools,
+                promoted=promoted,
+                notify_list_changed=notify_list_changed,
+            )
+            if meta_result is not None:
+                return meta_result
+            if promote_tools:
+                cap_id = promoted.resolve_capability_id(session_id, name)
+                if cap_id is not None:
+                    outcome = await container.capabilities.invoke(
+                        cap_id, arguments, session_id=session_id
+                    )
+                    return _text_result(outcome, is_error=not bool(outcome.get("ok")))
+            raise RpcError(INVALID_PARAMS, f"Unknown MCP tool: {name}")
 
         try:
             if name == "buddhi_read_file":
@@ -173,19 +224,67 @@ def register_mcp_handlers(dispatcher: RpcDispatcher, container: AppContainer) ->
     dispatcher.register("ping", mcp_ping)
     dispatcher.register("tools/list", mcp_tools_list)
     dispatcher.register("tools/call", mcp_tools_call)
+    return promoted
 
 
-def create_mcp_dispatcher(container: AppContainer) -> RpcDispatcher:
+def create_mcp_dispatcher(
+    container: AppContainer,
+    *,
+    mode: str = "legacy",
+    promote_tools: bool = False,
+    session_id: str = "mcp-default",
+    notify_cb: Callable[[RpcNotification], Awaitable[None]] | None = None,
+) -> RpcDispatcher:
     dispatcher = RpcDispatcher()
-    register_mcp_handlers(dispatcher, container)
+    register_mcp_handlers(
+        dispatcher,
+        container,
+        mode=mode,
+        promote_tools=promote_tools,
+        session_id=session_id,
+        notify_cb=notify_cb,
+    )
     return dispatcher
+
+
+async def run_mcp_stdio(
+    container: AppContainer,
+    *,
+    mode: str = "capability",
+    promote_tools: bool = False,
+    session_id: str = "mcp-stdio",
+) -> None:
+    """Run MCP stdio server with capability sync and live `.agents/` hot-sync."""
+    notif_queue: asyncio.Queue[RpcNotification] | None = (
+        asyncio.Queue() if promote_tools else None
+    )
+
+    async def notify_cb(notif: RpcNotification) -> None:
+        if notif_queue is not None:
+            await notif_queue.put(notif)
+
+    if mode == "capability":
+        await container.capabilities.sync_workspace(introspect_mcp=True)
+        container.watcher.start()
+    dispatcher = create_mcp_dispatcher(
+        container,
+        mode=mode,
+        promote_tools=promote_tools,
+        session_id=session_id,
+        notify_cb=notify_cb,
+    )
+    try:
+        await serve_stdio(dispatcher, notification_queue=notif_queue)
+    finally:
+        if mode == "capability":
+            await container.watcher.stop()
 
 
 def main() -> None:
     cfg = load_config()
     container = AppContainer(cfg, workspace=Path.cwd(), non_tty=True)
     container.start_sync()
-    dispatcher = create_mcp_dispatcher(container)
+    dispatcher = create_mcp_dispatcher(container, mode="legacy")
     try:
         asyncio.run(serve_stdio(dispatcher))
     finally:

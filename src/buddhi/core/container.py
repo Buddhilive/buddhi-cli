@@ -12,6 +12,7 @@ from buddhi.agents_loader.watcher import AgentsWatcher
 from buddhi.app_server.auth import AuthManager
 from buddhi.app_server.dispatcher import RpcDispatcher
 from buddhi.app_server.ws_hub import WebSocketHub
+from buddhi.capabilities.service import CapabilityGraphService
 from buddhi.config import BuddhiConfig
 from buddhi.core.agent_runner import AgentRunner
 from buddhi.core.approvals import ApprovalService
@@ -61,6 +62,14 @@ class AppContainer:
         self.hook_gate = HookTrustGate(self.repos)
         self.approvals = ApprovalService(self.repos, self.event_bus, non_tty=non_tty)
         self.mcp_bridge = McpToolBridge(self.workspace)
+        self.capabilities = CapabilityGraphService(
+            self.db,
+            self.workspace,
+            mcp_bridge=self.mcp_bridge,
+            repos=self.repos,
+            approvals=self.approvals,
+            hook_gate=self.hook_gate,
+        )
         self.runner = AgentRunner(
             config=config,
             repos=self.repos,
@@ -69,9 +78,14 @@ class AppContainer:
             litert_client=self.litert_client,
             hook_gate=self.hook_gate,
             mcp_bridge=self.mcp_bridge,
+            capabilities=self.capabilities,
             ensure_runtime=self.ensure_litert_started,
         )
-        self.watcher = AgentsWatcher(self.workspace, self._on_agents_changed)
+        self.watcher = AgentsWatcher(
+            self.workspace,
+            self._on_agents_changed,
+            on_paths_changed=self._on_agents_paths_changed,
+        )
         self.workflows = WorkflowService(
             self.repos,
             self.event_bus,
@@ -179,6 +193,12 @@ class AppContainer:
                 "summary": str(outcome.get("final_text") or outcome.get("error") or ""),
             }
         return {"status": "passed", "summary": f"Scheduled job '{auto.name}' triggered"}
+
+    async def _on_agents_paths_changed(self, paths: set[Path]) -> None:
+        try:
+            await self.capabilities.sync_workspace(paths=paths, introspect_mcp=True)
+        except Exception:
+            pass
 
     async def _on_agents_changed(self, event_method: str) -> None:
         await self.event_bus.emit(

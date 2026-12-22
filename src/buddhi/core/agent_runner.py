@@ -10,12 +10,19 @@ from typing import Any
 
 from buddhi.agents_loader.discovery import discover_agents_assets
 from buddhi.agents_loader.hooks import HookTrustGate
+from buddhi.capabilities.models import RetrievalQuery
+from buddhi.capabilities.service import CapabilityGraphService
 from buddhi.config import BuddhiConfig
 from buddhi.core.approvals import ApprovalService
 from buddhi.core.event_bus import EventBus
 from buddhi.core.goal_engine import GoalEngine, GoalRuntimeContext
 from buddhi.core.tools.mcp_bridge import McpToolBridge
 from buddhi.core.tools.registry import TOOL_SCHEMAS, execute_tool
+from buddhi.mcp_server.capability_tools import (
+    CAPABILITY_META_TOOL_NAMES,
+    CAPABILITY_META_TOOLS,
+    dispatch_capability_meta_tool,
+)
 from buddhi.runtime.litert_client import LiteRTClient
 from buddhi.runtime.tokenizer import estimate_messages_tokens, is_context_pressure
 from buddhi.storage.repositories import Repositories
@@ -74,6 +81,7 @@ class AgentRunner:
         litert_client: LiteRTClient,
         hook_gate: HookTrustGate,
         mcp_bridge: McpToolBridge | None = None,
+        capabilities: CapabilityGraphService | None = None,
         ensure_runtime: Callable[[], Awaitable[Any]] | None = None,
     ) -> None:
         self.config = config
@@ -83,6 +91,7 @@ class AgentRunner:
         self.litert_client = litert_client
         self.hook_gate = hook_gate
         self.mcp_bridge = mcp_bridge
+        self.capabilities = capabilities
         self._ensure_runtime = ensure_runtime
         self._active_turns: dict[str, asyncio.Event] = {}
 
@@ -93,7 +102,47 @@ class AgentRunner:
         cancel_ev.set()
         return True
 
-    def build_system_prompt(self, workspace: Path) -> str:
+    def build_system_prompt(
+        self,
+        workspace: Path,
+        *,
+        prompt: str | None = None,
+        session_id: str | None = None,
+        token_budget: int | None = None,
+    ) -> str:
+        if (
+            self.config.capability_subgraph_mode
+            and self.capabilities is not None
+            and prompt
+        ):
+            budget = token_budget or self.config.capability_token_budget
+            subgraph = self.capabilities.retrieve(
+                RetrievalQuery(
+                    intent=prompt,
+                    session_id=session_id,
+                    workspace=str(workspace.resolve()),
+                    token_budget=budget,
+                )
+            )
+            parts = [
+                "You are Buddhi, a local-only AI coding agent running via LiteRT-LM CLI.",
+                f"Workspace: {workspace.resolve()}",
+                "Use capability_retrieve / capability_hydrate / capability_invoke / "
+                "capability_state for dynamic tools and skills.",
+            ]
+            if subgraph.mandatory_rules:
+                parts.append("## Mandatory Rules")
+                for stub in subgraph.mandatory_rules:
+                    parts.append(f"- [{stub.id}] {stub.name}: {stub.summary}")
+            if subgraph.nodes:
+                parts.append("## Retrieved Capability Subgraph (Tier-1)")
+                for stub in subgraph.nodes:
+                    parent = f" (parent: {stub.parent_id})" if stub.parent_id else ""
+                    parts.append(
+                        f"- [{stub.id}] ({stub.kind}) {stub.name}: {stub.summary}{parent}"
+                    )
+            return "\n\n".join(parts)
+
         assets = discover_agents_assets(workspace)
         parts = [
             "You are Buddhi, a local-only AI coding agent running via LiteRT-LM CLI.",
@@ -163,11 +212,36 @@ class AgentRunner:
             else self.repos.get_active_goal(thread_id)
         )
         goal_ctx = GoalRuntimeContext(goal_engine, thread_id) if active_goal is not None else None
-        turn_tools = [*TOOL_SCHEMAS, *GOAL_TOOL_SCHEMAS] if goal_ctx is not None else TOOL_SCHEMAS
+        use_cap_mode = self.config.capability_subgraph_mode and self.capabilities is not None
+        meta_openai_tools = [
+            {
+                "type": "function",
+                "function": {
+                    "name": t["name"],
+                    "description": t["description"],
+                    "parameters": t["inputSchema"],
+                },
+            }
+            for t in CAPABILITY_META_TOOLS
+        ]
+        turn_tools = list(TOOL_SCHEMAS)
+        if goal_ctx is not None:
+            turn_tools.extend(GOAL_TOOL_SCHEMAS)
+        if use_cap_mode:
+            turn_tools.extend(meta_openai_tools)
         user_denied_approval = False
 
+        cap_budget = self.config.capability_token_budget
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": self.build_system_prompt(workspace)},
+            {
+                "role": "system",
+                "content": self.build_system_prompt(
+                    workspace,
+                    prompt=prompt,
+                    session_id=thread_id,
+                    token_budget=cap_budget,
+                ),
+            },
             {"role": "user", "content": prompt},
         ]
         total_in = 0
@@ -198,6 +272,18 @@ class AgentRunner:
                     # Keep system + most recent 4 messages
                     if len(messages) > 5:
                         messages = [messages[0], *messages[-4:]]
+                    if use_cap_mode and self.capabilities is not None:
+                        cap_budget = max(256, cap_budget // 2)
+                        self.capabilities.evict_hydrated_for_phase(thread_id)
+                        messages[0] = {
+                            "role": "system",
+                            "content": self.build_system_prompt(
+                                workspace,
+                                prompt=prompt,
+                                session_id=thread_id,
+                                token_budget=cap_budget,
+                            ),
+                        }
 
                 await self.event_bus.emit(
                     "task.stream",
@@ -276,6 +362,33 @@ class AgentRunner:
                                 str(parsed_args.get("reason", "")),
                             ).model_dump()
                         output_text = json.dumps(output)
+                        self.repos.append_turn_item(
+                            turn.id,
+                            thread_id,
+                            "tool_result",
+                            output_text,
+                            tool_name=tc.name,
+                            call_id=tc.id,
+                        )
+                        messages.append(
+                            {
+                                "role": "user",
+                                "content": f"Tool {tc.name} output: {output_text[:4000]}",
+                            }
+                        )
+                        continue
+                    if (
+                        use_cap_mode
+                        and self.capabilities is not None
+                        and tc.name in CAPABILITY_META_TOOL_NAMES
+                    ):
+                        meta_res = await dispatch_capability_meta_tool(
+                            self.capabilities,
+                            tc.name,
+                            parsed_args,
+                            session_id=thread_id,
+                        )
+                        output_text = json.dumps(meta_res or {})
                         self.repos.append_turn_item(
                             turn.id,
                             thread_id,
