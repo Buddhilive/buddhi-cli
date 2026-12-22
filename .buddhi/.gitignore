@@ -1,8 +1,0 @@
-graphs/
-docs/
-site/
-core.db
-core.db-wal
-core.db-shm
-daemon.pid
-daemon.json
