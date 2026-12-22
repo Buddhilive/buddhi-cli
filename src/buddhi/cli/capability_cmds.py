@@ -117,15 +117,40 @@ def register_capability_cli(capability_app: typer.Typer) -> None:
         ] = None,
         scope: str = typer.Option("workspace", "--scope", help="workspace|global"),
     ) -> None:
+        from buddhi.capabilities.ingestion import make_node_id
+
         body = payload_file.read_text(encoding="utf-8") if payload_file else payload
         db, svc = _build_service()
         try:
+            ws_root = svc.workspace_root if scope == "workspace" else ""
+            existing_id = make_node_id(
+                kind,  # type: ignore[arg-type]
+                name,
+                scope,  # type: ignore[arg-type]
+                "database",
+                ws_root,
+            )
+            existing = svc.repo.get_node(existing_id)
+            gate_policy = existing.gate_policy if existing is not None else GatePolicy()
+            input_schema = existing.input_schema if existing is not None else {}
+            metadata = existing.metadata if existing is not None else {}
+            attachments = (
+                list(metadata.get("attachments", []))
+                if isinstance(metadata.get("attachments"), list)
+                else []
+            )
+            enabled = existing.enabled if existing is not None else True
             spec = DbCapabilityInput(
                 kind=kind,  # type: ignore[arg-type]
                 name=name,
                 scope=scope,  # type: ignore[arg-type]
                 summary_tier1=summary,
                 payload_tier2=body,
+                input_schema=input_schema,
+                gate_policy=gate_policy,
+                metadata=metadata,
+                attachments=attachments,
+                enabled=enabled,
             )
             saved = svc.upsert_db_capability(spec)
             typer.echo(json.dumps(saved.model_dump(), indent=2))

@@ -441,7 +441,11 @@ def mcp_serve_cmd(
             container.db.close()
         return
 
-    safe_host = validate_loopback_host(host)
+    try:
+        safe_host = validate_loopback_host(host)
+    except ValueError as exc:
+        typer.echo(f"Invalid loopback host {host!r}: {exc}", err=True)
+        raise typer.Exit(code=EXIT_ERROR) from exc
     asyncio.run(container.capabilities.sync_workspace(introspect_mcp=True))
     http_app, auth = create_mcp_http_app(
         container,
@@ -457,9 +461,13 @@ def mcp_serve_cmd(
         ),
         err=True,
     )
+    if mode == "capability":
+        container.watcher.start()
     try:
         uvicorn.run(http_app, host=safe_host, port=port, log_level="warning")
     finally:
+        if mode == "capability":
+            asyncio.run(container.watcher.stop())
         container.db.close()
 
 

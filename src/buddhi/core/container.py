@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,8 @@ from buddhi.runtime.litert_client import LiteRTClient
 from buddhi.runtime.litert_manager import LiteRTManager, LiteRTNotFoundError, LiteRTStartupError
 from buddhi.storage.db import DatabaseManager
 from buddhi.storage.repositories import Repositories
+
+logger = logging.getLogger(__name__)
 
 
 class AppContainer:
@@ -197,8 +200,8 @@ class AppContainer:
     async def _on_agents_paths_changed(self, paths: set[Path]) -> None:
         try:
             await self.capabilities.sync_workspace(paths=paths, introspect_mcp=True)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Incremental capability sync failed: %s", exc)
 
     async def _on_agents_changed(self, event_method: str) -> None:
         await self.event_bus.emit(
@@ -212,6 +215,11 @@ class AppContainer:
         self.repos.upsert_project(str(self.workspace))
 
     async def start_async(self) -> None:
+        if self.config.capability_subgraph_mode:
+            try:
+                await self.capabilities.sync_workspace(introspect_mcp=True)
+            except Exception as exc:
+                logger.warning("Initial capability sync failed: %s", exc)
         self.watcher.start()
         self.scheduler.start()
 

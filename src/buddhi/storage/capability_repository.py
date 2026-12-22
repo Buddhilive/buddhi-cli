@@ -438,7 +438,13 @@ class CapabilityRepository:
             )
             conn.execute("DELETE FROM capability_fts WHERE node_id = ?", (node_id,))
             if enabled:
-                searchable = f"{row['name']} {row['canonical_key']} {row['summary_tier1']}"
+                policy = json.loads(row["gate_policy_json"] or "{}")
+                globs = " ".join(policy.get("path_globs") or [])
+                payload_head = str(row["payload_tier2"] or "")[:600]
+                searchable = (
+                    f"{row['name']} {row['canonical_key']} {row['summary_tier1']} "
+                    f"{globs} {payload_head}"
+                )
                 conn.execute(
                     "INSERT INTO capability_fts "
                     "(node_id, kind, name, summary_tier1, searchable_terms) "
@@ -456,7 +462,8 @@ class CapabilityRepository:
         now = utc_now_iso()
         with self.db.write_tx() as conn:
             row = conn.execute(
-                "SELECT metadata_json, name, kind, summary_tier1, canonical_key, enabled "
+                "SELECT metadata_json, gate_policy_json, payload_tier2, "
+                "name, kind, summary_tier1, canonical_key, enabled "
                 "FROM capability_nodes WHERE id = ?",
                 (node_id,),
             ).fetchone()
@@ -472,7 +479,13 @@ class CapabilityRepository:
             )
             conn.execute("DELETE FROM capability_fts WHERE node_id = ?", (node_id,))
             if status == "active" and bool(row["enabled"]):
-                searchable = f"{row['name']} {row['canonical_key']} {row['summary_tier1']}"
+                policy = json.loads(row["gate_policy_json"] or "{}")
+                globs = " ".join(policy.get("path_globs") or [])
+                payload_head = str(row["payload_tier2"] or "")[:600]
+                searchable = (
+                    f"{row['name']} {row['canonical_key']} {row['summary_tier1']} "
+                    f"{globs} {payload_head}"
+                )
                 conn.execute(
                     "INSERT INTO capability_fts "
                     "(node_id, kind, name, summary_tier1, searchable_terms) "

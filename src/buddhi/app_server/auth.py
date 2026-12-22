@@ -45,7 +45,7 @@ class AuthManager:
         session_ttl_s: float = 12 * 3600.0,
         idle_ttl_s: float = 2 * 3600.0,
         max_pending_tickets: int = 16,
-        allow_testserver: bool = True,
+        allow_testserver: bool = False,
     ) -> None:
         self.port = port
         self.ticket_ttl_s = ticket_ttl_s

@@ -163,7 +163,7 @@ class CapabilityGraphService:
             if stale_paths:
                 await self.sync_workspace(introspect_mcp=False, paths=stale_paths)
                 nodes = self.repo.hydrate_nodes(capability_ids)
-            elif any(n.source == "mcp_introspection" for n in nodes):
+            if any(n.source == "mcp_introspection" for n in nodes):
                 await self.sync_workspace(introspect_mcp=True)
                 nodes = self.repo.hydrate_nodes(capability_ids)
 
@@ -211,6 +211,47 @@ class CapabilityGraphService:
             )
         return evicted
 
+    def evict_hydrated_for_budget(self, session_id: str, token_budget: int) -> list[str]:
+        """Evict oldest hydrated/promoted Tier-2 IDs until total Tier-2 cost fits budget."""
+        session = self.repo.get_session(session_id)
+        if session is None or not session.hydrated_ids:
+            return []
+        nodes_by_id = {n.id: n for n in self.repo.hydrate_nodes(session.hydrated_ids)}
+        # Walk from most recently hydrated backwards so oldest entries are evicted first
+        kept_rev: list[str] = []
+        evicted: list[str] = []
+        used = 0
+        for nid in reversed(session.hydrated_ids):
+            node = nodes_by_id.get(nid)
+            if node is None:
+                evicted.append(nid)
+                continue
+            cost = max(1, node.token_cost_tier2)
+            if used + cost <= token_budget:
+                kept_rev.append(nid)
+                used += cost
+            else:
+                evicted.append(nid)
+        if evicted:
+            kept = list(reversed(kept_rev))
+            kept_set = set(kept)
+            self.repo.upsert_session(
+                session.model_copy(
+                    update={
+                        "hydrated_ids": kept,
+                        "promoted_ids": [pid for pid in session.promoted_ids if pid in kept_set],
+                    }
+                )
+            )
+        return evicted
+
+    def set_promoted_ids(self, session_id: str, promoted_ids: list[str]) -> None:
+        """Persist currently promoted downstream tool IDs into SQLite session state."""
+        session = self.get_or_create_session(session_id)
+        deduped = list(dict.fromkeys(promoted_ids))
+        if deduped != session.promoted_ids:
+            self.repo.upsert_session(session.model_copy(update={"promoted_ids": deduped}))
+
     async def invoke(
         self,
         capability_id: str,
@@ -225,6 +266,11 @@ class CapabilityGraphService:
         prev_id = session.last_capability_id
 
         node = self.repo.get_node(capability_id)
+        if node is not None and (
+            is_stale_on_disk(node) or node.source == "mcp_introspection"
+        ):
+            await self.hydrate([capability_id], refresh_stale=True)
+            node = self.repo.get_node(capability_id)
         if node is None:
             self.repo.record_trace_and_update_transition(
                 InvocationTrace(
@@ -318,13 +364,16 @@ class CapabilityGraphService:
 
         # ApprovalService risk gate (fail closed on HARD_DENY / unapproved HIGH_RISK in non_tty)
         if self.approvals is not None and node.kind == "tool":
+            effective_risk = node.gate_policy.risk_level
+            if node.gate_policy.requires_approval and effective_risk != "hard_deny":
+                effective_risk = "high_risk"
             risk = self.approvals.classify_risk(
                 node.name,
                 arguments,
                 workspace=self.workspace,
                 read_only_hint=node.gate_policy.read_only_hint,
                 destructive_hint=node.gate_policy.destructive_hint,
-                explicit_risk_level=node.gate_policy.risk_level,
+                explicit_risk_level=effective_risk,
             )
             if risk in {"hard_deny", "high_risk"}:
                 if thread_id is None:
@@ -352,6 +401,9 @@ class CapabilityGraphService:
                     tool_name=node.name,
                     args=arguments,
                     workspace=self.workspace,
+                    read_only_hint=node.gate_policy.read_only_hint,
+                    destructive_hint=node.gate_policy.destructive_hint,
+                    explicit_risk_level=effective_risk,
                 )
                 if not approved:
                     self.repo.record_trace_and_update_transition(
@@ -382,6 +434,31 @@ class CapabilityGraphService:
                     "error": f"Tool {node.name!r} is not a local MCP tool.",
                 }
             server_name, tool_name = parsed
+            if (
+                node.scope == "workspace"
+                and self.mcp_trust is not None
+                and not self.mcp_trust.is_trusted(self.workspace)
+            ):
+                self.repo.record_trace_and_update_transition(
+                    InvocationTrace(
+                        trace_id=uuid.uuid4().hex,
+                        session_id=sid,
+                        event_kind="invoke",
+                        prev_capability_id=prev_id,
+                        capability_id=node.id,
+                        phase=session.phase,
+                        outcome="gated",
+                        error_code="untrusted_mcp_config",
+                    )
+                )
+                return {
+                    "ok": False,
+                    "error_code": "untrusted_mcp_config",
+                    "error": (
+                        "Workspace .agents/mcp_config.json changed or is untrusted; "
+                        "run `buddhi mcp trust`."
+                    ),
+                }
             result = await self.mcp_bridge.call_tool(
                 server_name,
                 tool_name,

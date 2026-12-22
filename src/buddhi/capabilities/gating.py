@@ -154,8 +154,15 @@ class StateGatingEngine:
                 if req_id not in completed:
                     unmet.append(f"requires_completed:{req_id}")
 
+        if policy.path_globs and state is not None and state.active_files and node.kind != "rule":
+            if not any(match_any_glob(af, policy.path_globs) for af in state.active_files):
+                unmet.append(f"path_globs:{policy.path_globs}")
+
         if for_invocation and policy.risk_level == "hard_deny":
             unmet.append("risk_level:hard_deny")
+
+        if for_invocation and policy.access_scope == "system":
+            unmet.append("access_scope:system_denied")
 
         if unmet:
             return GateDecision(

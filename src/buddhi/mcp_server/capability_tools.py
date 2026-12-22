@@ -120,6 +120,10 @@ class PromotedToolRegistry:
                 removed = True
         return removed
 
+    def list_capability_ids(self, session_id: str) -> list[str]:
+        bucket = self._by_session.get(session_id) or {}
+        return list(bucket.keys())
+
     def list_tools(self, session_id: str) -> list[dict[str, Any]]:
         bucket = self._by_session.get(session_id) or {}
         return [
@@ -141,6 +145,7 @@ async def dispatch_capability_meta_tool(
     arguments: dict[str, Any],
     *,
     session_id: str,
+    thread_id: str | None = None,
     promote_tools: bool = False,
     promoted: PromotedToolRegistry | None = None,
     notify_list_changed: Callable[[], Awaitable[None]] | None = None,
@@ -183,8 +188,10 @@ async def dispatch_capability_meta_tool(
                         )
                         or changed
                     )
-            if changed and notify_list_changed is not None:
-                await notify_list_changed()
+            if changed:
+                service.set_promoted_ids(session_id, promoted.list_capability_ids(session_id))
+                if notify_list_changed is not None:
+                    await notify_list_changed()
         return _text_result([p.model_dump() for p in payloads])
 
     if name == "capability_invoke":
@@ -194,7 +201,12 @@ async def dispatch_capability_meta_tool(
         call_args = arguments.get("arguments") or {}
         if not isinstance(call_args, dict):
             raise RpcError(INVALID_PARAMS, "Argument 'arguments' must be a JSON object.")
-        outcome = await service.invoke(cap_id, call_args, session_id=session_id)
+        outcome = await service.invoke(
+            cap_id,
+            call_args,
+            session_id=session_id,
+            thread_id=thread_id,
+        )
         return _text_result(outcome, is_error=not bool(outcome.get("ok")))
 
     if name == "capability_state":
@@ -205,9 +217,17 @@ async def dispatch_capability_meta_tool(
             state, warnings = service.update_state(session_id, arguments)
         except ValueError as exc:
             raise RpcError(INVALID_PARAMS, str(exc)) from exc
-        if promote_tools and promoted is not None:
-            evicted = service.evict_hydrated_for_phase(session_id)
-            if evicted and promoted.evict(session_id, evicted) and notify_list_changed is not None:
+        evicted_phase = service.evict_hydrated_for_phase(session_id)
+        evicted_budget = (
+            service.evict_hydrated_for_budget(session_id, state.token_budget)
+            if "token_budget" in arguments
+            else []
+        )
+        evicted = list(dict.fromkeys([*evicted_phase, *evicted_budget]))
+        if promote_tools and promoted is not None and evicted:
+            removed = promoted.evict(session_id, evicted)
+            service.set_promoted_ids(session_id, promoted.list_capability_ids(session_id))
+            if removed and notify_list_changed is not None:
                 await notify_list_changed()
         return _text_result({"state": state.model_dump(), "warnings": warnings})
 

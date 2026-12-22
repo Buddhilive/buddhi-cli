@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from collections import deque
-
 from buddhi.capabilities.embeddings import (
     EmbeddingProvider,
     cosine_sparse,
@@ -131,9 +129,10 @@ class CapabilityRetriever:
         fts_ranks: dict[str, int] = {h.node_id: idx + 1 for idx, h in enumerate(fts_hits)}
 
         query_vec = self.embeddings.embed(query.intent)
+        emb_node_ids = None if len(nodes_by_id) > 100 else list(nodes_by_id.keys())
         emb_records = self.repo.list_embeddings(
             self.embeddings.provider_id,
-            node_ids=list(nodes_by_id.keys()),
+            node_ids=emb_node_ids,
         )
         vec_scores: dict[str, float] = {}
         for rec in emb_records:
@@ -215,29 +214,36 @@ class CapabilityRetriever:
                 if edge.target_id in seed_ids and edge.source_id in nodes_by_id:
                     parent_map.setdefault(edge.target_id, edge.source_id)
 
-        # Bounded BFS over explicit dependency edges (max_depth <= 2, cycle safe)
+        # Bounded level-by-level BFS over explicit dependency edges (max_depth <= 2, cycle safe)
         visited: set[str] = set(seed_ids)
-        queue: deque[tuple[str, int]] = deque((nid, 0) for nid in seed_ids)
+        frontier: list[str] = list(seed_ids)
         expanded_ids: list[str] = list(seed_ids)
-        while queue:
-            current_id, depth = queue.popleft()
-            if depth >= query.max_depth:
-                continue
+        for _depth in range(query.max_depth):
+            if not frontier:
+                break
             dep_edges = self.repo.get_neighbors(
-                [current_id],
+                frontier,
                 direction="out",
                 relations=_EXPLICIT_DEP_RELATIONS,
             )
+            next_frontier: list[str] = []
             for edge in dep_edges:
                 collected_edges[(edge.source_id, edge.target_id, edge.relation, edge.origin)] = edge
                 tgt = edge.target_id
-                if tgt in visited or tgt not in nodes_by_id:
+                if tgt not in nodes_by_id:
+                    continue
+                dep_score = max(0.001, final_scores.get(edge.source_id, 0.0) * 0.95)
+                if dep_score > final_scores.get(tgt, 0.0):
+                    final_scores[tgt] = dep_score
+                    if origin_reasons.get(tgt, "match") == "match":
+                        origin_reasons[tgt] = f"dep:{edge.relation}"
+                if tgt in visited:
                     continue
                 visited.add(tgt)
                 expanded_ids.append(tgt)
-                final_scores.setdefault(tgt, max(0.001, final_scores.get(current_id, 0.0) * 0.75))
-                origin_reasons[tgt] = f"dep:{edge.relation}"
-                queue.append((tgt, depth + 1))
+                origin_reasons.setdefault(tgt, f"dep:{edge.relation}")
+                next_frontier.append(tgt)
+            frontier = next_frontier
 
         # 6. Identify mandatory & path-scoped rules (always prioritized inside budget)
         mandatory_nodes: list[CapabilityNode] = []

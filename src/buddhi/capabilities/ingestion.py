@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from buddhi.agents_loader.discovery import discover_agents_assets
+from buddhi.agents_loader.discovery import _walk_workspace_roots, discover_agents_assets
 from buddhi.agents_loader.mcp_config import McpServerSpec
 from buddhi.capabilities.embeddings import EmbeddingProvider, encode_sparse_vector
 from buddhi.capabilities.models import (
@@ -23,6 +23,7 @@ from buddhi.capabilities.models import (
 from buddhi.capabilities.safety import (
     CapabilitySafetyError,
     is_contained_path,
+    read_text_bounded,
     validate_capability_safety,
 )
 from buddhi.config import get_agents_home
@@ -113,11 +114,21 @@ def _extract_gate_policy(metadata: dict[str, Any], *, is_rule: bool = False) -> 
 
 
 def compute_mcp_config_digest(workspace: Path) -> str | None:
-    """Compute SHA-256 digest of workspace `.agents/mcp_config.json`."""
-    mcp_path = workspace.resolve() / ".agents" / "mcp_config.json"
-    if not mcp_path.exists():
+    """Compute SHA-256 digest across workspace hierarchy `.agents/mcp_config.json` files."""
+    configs: list[Path] = []
+    for root in _walk_workspace_roots(workspace):
+        mcp_path = root / ".agents" / "mcp_config.json"
+        if mcp_path.exists():
+            configs.append(mcp_path)
+    if not configs:
         return None
-    return hashlib.sha256(mcp_path.read_bytes()).hexdigest()
+    hasher = hashlib.sha256()
+    for cfg_path in configs:
+        hasher.update(Path(os.path.realpath(str(cfg_path))).as_posix().encode("utf-8"))
+        hasher.update(b"\x00")
+        hasher.update(cfg_path.read_bytes())
+        hasher.update(b"\x00")
+    return hasher.hexdigest()
 
 
 class McpTrustGate:
@@ -266,7 +277,7 @@ class CapabilityIngestor:
                     asset_root=root,
                 )
                 report.warnings.extend(warns)
-                text = skill.path.read_text(encoding="utf-8")
+                text = read_text_bounded(skill.path)
                 validate_capability_safety(content_text=text)
             except (CapabilitySafetyError, OSError, UnicodeDecodeError) as exc:
                 report.warnings.append(f"Rejected skill {skill.path}: {exc}")
@@ -370,7 +381,7 @@ class CapabilityIngestor:
             try:
                 warns = validate_capability_safety(asset_path=preset.path, asset_root=root)
                 report.warnings.extend(warns)
-                body = preset.path.read_text(encoding="utf-8")
+                body = read_text_bounded(preset.path)
                 validate_capability_safety(content_text=body)
             except (CapabilitySafetyError, OSError, UnicodeDecodeError) as exc:
                 report.warnings.append(f"Rejected agent preset {preset.path}: {exc}")
@@ -403,8 +414,12 @@ class CapabilityIngestor:
         if introspect_mcp and mcp_config_changed:
             project_trusted = (
                 True
-                if trust_mcp_override or self.mcp_trust is None
-                else self.mcp_trust.is_trusted(self.workspace)
+                if trust_mcp_override
+                else (
+                    self.mcp_trust.is_trusted(self.workspace)
+                    if self.mcp_trust is not None
+                    else False
+                )
             )
             for server_name, spec in assets.mcp_servers.items():
                 scope = _SCOPE_MAP.get(spec.scope, "workspace")
@@ -497,14 +512,25 @@ class CapabilityIngestor:
                     raw_nodes.append((t_node, t_terms, {}))
                     pending_mcp_edges.append((s_node.id, t_node.id))
 
-        # Fit corpus TF-IDF outside write_tx()
-        corpus_docs = [(n.id, terms) for n, terms, _ in raw_nodes]
-        if corpus_docs:
-            self.embeddings.fit_corpus(corpus_docs)
+        # Fit corpus TF-IDF only on full sync to avoid corrupting IDF weights on incremental updates
+        if paths is None:
+            corpus_docs = [(n.id, terms) for n, terms, _ in raw_nodes]
+            if corpus_docs:
+                self.embeddings.fit_corpus(corpus_docs)
 
-        items: list[UpsertItem] = []
+        # Seed lookup maps with existing active nodes so incremental sync preserves explicit edges
         nodes_by_name: dict[tuple[str, str], CapabilityNode] = {}
         nodes_by_short_name: dict[str, CapabilityNode] = {}
+        if paths is not None:
+            for existing in self.repo.list_active_nodes(
+                self.workspace_root, include_unavailable=True
+            ):
+                nodes_by_name[(existing.kind, existing.name)] = existing
+                nodes_by_short_name[existing.name] = existing
+                if existing.kind == "tool" and "tool" in existing.metadata:
+                    nodes_by_short_name[str(existing.metadata["tool"])] = existing
+
+        items: list[UpsertItem] = []
         for node, terms, _meta in raw_nodes:
             vec = self.embeddings.embed(terms)
             blob, norm = encode_sparse_vector(vec)

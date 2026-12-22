@@ -156,6 +156,27 @@ def validate_capability_safety(
     return warnings
 
 
+def read_text_bounded(path: Path, max_bytes: int = MAX_CAPABILITY_BYTES) -> str:
+    """Read UTF-8 text with stat pre-check and bounded streaming byte cap."""
+    size = path.stat().st_size
+    if size > max_bytes:
+        raise CapabilitySafetyError(
+            f"Capability file exceeds {max_bytes} byte cap ({size} bytes): {path}"
+        )
+    buf = bytearray()
+    with path.open("rb") as fh:
+        while True:
+            chunk = fh.read(min(65536, max_bytes + 1 - len(buf)))
+            if not chunk:
+                break
+            buf.extend(chunk)
+            if len(buf) > max_bytes:
+                raise CapabilitySafetyError(
+                    f"Capability file exceeds {max_bytes} byte cap: {path}"
+                )
+    return buf.decode("utf-8")
+
+
 def validate_frontmatter_size(raw_yaml: str) -> None:
     """Reject oversized YAML frontmatter blocks before yaml.safe_load."""
     size = len(raw_yaml.encode("utf-8"))
@@ -183,6 +204,18 @@ def _check_type(value: Any, expected_type: str) -> bool:
     return True
 
 
+def _check_depth(value: Any, path: str, depth: int, errors: list[str]) -> None:
+    if depth > MAX_SCHEMA_DEPTH:
+        errors.append(f"{path}: exceeds max nesting depth ({MAX_SCHEMA_DEPTH})")
+        return
+    if isinstance(value, dict):
+        for k, v in value.items():
+            _check_depth(v, f"{path}.{k}", depth + 1, errors)
+    elif isinstance(value, list):
+        for idx, item in enumerate(value):
+            _check_depth(item, f"{path}[{idx}]", depth + 1, errors)
+
+
 def _validate_value(
     value: Any,
     schema: dict[str, Any],
@@ -194,6 +227,7 @@ def _validate_value(
         errors.append(f"{path}: exceeds max nesting depth ({MAX_SCHEMA_DEPTH})")
         return
     if not schema:
+        _check_depth(value, path, depth, errors)
         return
     expected = schema.get("type")
     if isinstance(expected, str) and not _check_type(value, expected):
@@ -217,11 +251,19 @@ def _validate_value(
                     _validate_value(v, props[k], f"{path}.{k}", depth + 1, errors)
                 elif schema.get("additionalProperties") is False:
                     errors.append(f"{path}.{k}: unexpected additional property")
+                else:
+                    _check_depth(v, f"{path}.{k}", depth + 1, errors)
+        else:
+            for k, v in value.items():
+                _check_depth(v, f"{path}.{k}", depth + 1, errors)
     elif isinstance(value, list):
         items_schema = schema.get("items")
         if isinstance(items_schema, dict):
             for idx, item in enumerate(value):
                 _validate_value(item, items_schema, f"{path}[{idx}]", depth + 1, errors)
+        else:
+            for idx, item in enumerate(value):
+                _check_depth(item, f"{path}[{idx}]", depth + 1, errors)
 
 
 def validate_tool_arguments(arguments: Any, schema_json: dict[str, Any]) -> list[str]:

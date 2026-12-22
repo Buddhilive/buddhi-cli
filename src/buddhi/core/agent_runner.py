@@ -275,6 +275,7 @@ class AgentRunner:
                     if use_cap_mode and self.capabilities is not None:
                         cap_budget = max(256, cap_budget // 2)
                         self.capabilities.evict_hydrated_for_phase(thread_id)
+                        self.capabilities.evict_hydrated_for_budget(thread_id, cap_budget)
                         messages[0] = {
                             "role": "system",
                             "content": self.build_system_prompt(
@@ -382,12 +383,23 @@ class AgentRunner:
                         and self.capabilities is not None
                         and tc.name in CAPABILITY_META_TOOL_NAMES
                     ):
-                        meta_res = await dispatch_capability_meta_tool(
-                            self.capabilities,
-                            tc.name,
-                            parsed_args,
-                            session_id=thread_id,
-                        )
+                        from buddhi.app_server.protocol import RpcError
+
+                        try:
+                            meta_res = await dispatch_capability_meta_tool(
+                                self.capabilities,
+                                tc.name,
+                                parsed_args,
+                                session_id=thread_id,
+                                thread_id=thread_id,
+                            )
+                        except RpcError as exc:
+                            meta_res = {
+                                "isError": True,
+                                "content": [
+                                    {"type": "text", "text": json.dumps({"error": exc.message})}
+                                ],
+                            }
                         output_text = json.dumps(meta_res or {})
                         self.repos.append_turn_item(
                             turn.id,

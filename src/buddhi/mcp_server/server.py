@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -252,9 +253,10 @@ async def run_mcp_stdio(
     *,
     mode: str = "capability",
     promote_tools: bool = False,
-    session_id: str = "mcp-stdio",
+    session_id: str | None = None,
 ) -> None:
     """Run MCP stdio server with capability sync and live `.agents/` hot-sync."""
+    effective_session_id = session_id or f"mcp-stdio-{uuid.uuid4().hex[:12]}"
     notif_queue: asyncio.Queue[RpcNotification] | None = (
         asyncio.Queue() if promote_tools else None
     )
@@ -270,7 +272,7 @@ async def run_mcp_stdio(
         container,
         mode=mode,
         promote_tools=promote_tools,
-        session_id=session_id,
+        session_id=effective_session_id,
         notify_cb=notify_cb,
     )
     try:

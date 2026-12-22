@@ -87,7 +87,22 @@ class ApprovalService:
         explicit_risk_level: str | None = None,
     ) -> RiskLevel:
         if explicit_risk_level in {r.value for r in RiskLevel}:
-            return RiskLevel(explicit_risk_level)
+            level = RiskLevel(explicit_risk_level)
+            if level != RiskLevel.READ_ONLY:
+                return level
+            raw_path = args.get("path")
+            if raw_path:
+                target_path = self._resolve_target(raw_path, workspace)
+                target_str = str(target_path).replace("\\", "/")
+                ws_str = os.path.realpath(str(workspace)).replace("\\", "/")
+                buddhi_str = os.path.realpath(str(get_buddhi_home())).replace("\\", "/")
+                if (
+                    target_str.startswith(buddhi_str)
+                    or any(seg in target_str for seg in _PROTECTED_SEGMENTS)
+                    or not target_path.is_relative_to(Path(ws_str))
+                ):
+                    return RiskLevel.HIGH_RISK
+            return level
         if destructive_hint is True:
             return RiskLevel.HIGH_RISK
         if read_only_hint is True and tool_name.startswith("mcp__"):
@@ -142,8 +157,18 @@ class ApprovalService:
         args: dict[str, Any],
         workspace: Path,
         timeout_s: float = 300.0,
+        read_only_hint: bool | None = None,
+        destructive_hint: bool | None = None,
+        explicit_risk_level: str | None = None,
     ) -> tuple[bool, str]:
-        risk = self.classify_risk(tool_name, args, workspace)
+        risk = self.classify_risk(
+            tool_name,
+            args,
+            workspace,
+            read_only_hint=read_only_hint,
+            destructive_hint=destructive_hint,
+            explicit_risk_level=explicit_risk_level,
+        )
         if risk == RiskLevel.READ_ONLY:
             return True, "read_only"
         if risk == RiskLevel.HARD_DENY:

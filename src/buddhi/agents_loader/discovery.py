@@ -121,13 +121,8 @@ def discover_agents_assets(workspace: Path) -> DiscoveredAgentsAssets:
     agents_md = workspace.resolve() / "AGENTS.md"
     if agents_md.exists():
         try:
-            rules_by_name["AGENTS.md"] = RuleAsset(
-                name="AGENTS.md",
-                path=agents_md,
-                scope="project",
-                content=agents_md.read_text(encoding="utf-8"),
-            )
-        except OSError as exc:
+            rules_by_name["AGENTS.md"] = parse_rule_file(agents_md, "project")
+        except Exception as exc:
             warnings.append(f"Unreadable {agents_md}: {exc}")
 
     return DiscoveredAgentsAssets(

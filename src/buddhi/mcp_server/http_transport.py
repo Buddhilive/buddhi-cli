@@ -71,7 +71,7 @@ def create_mcp_http_app(
         return await call_next(request)
 
     @app.post("/mcp")
-    async def mcp_rpc(request: Request) -> JSONResponse:
+    async def mcp_rpc(request: Request) -> Response:
         raw = await request.body()
         if len(raw) > 1024 * 1024:
             err = RpcResponse(
@@ -85,6 +85,8 @@ def create_mcp_http_app(
             err = RpcResponse(id=None, error=RpcErrorBody(code=PARSE_ERROR, message=str(exc)))
             return JSONResponse(err.to_wire(), status_code=400)
         resp = await dispatcher.dispatch(req)
+        if req.id is None:
+            return Response(status_code=202)
         return JSONResponse(resp.to_wire())
 
     @app.get("/mcp/sse")

@@ -53,7 +53,11 @@ def _sanitized_env(extra: dict[str, str]) -> dict[str, str]:
     }
     for k, v in extra.items():
         ku = k.upper()
-        if ku in _DENIED_EXTRA_KEYS or ku.startswith(_DENIED_EXTRA_PREFIXES):
+        if (
+            ku in _DENIED_EXTRA_KEYS
+            or ku.startswith(_DENIED_EXTRA_PREFIXES)
+            or ku.endswith("_PROXY")
+        ):
             continue
         env[k] = v
     env.setdefault("HF_HUB_OFFLINE", "1")
