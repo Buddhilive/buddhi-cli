@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Minimal local IPC permissions for Buddhi Desktop",
+  "windows": ["main"],
+  "permissions": [
+    "core:default"
+  ]
+}

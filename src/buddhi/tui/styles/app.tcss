@@ -1,0 +1,42 @@
+Screen {
+    background: $background;
+    color: $foreground;
+}
+
+#status-bar {
+    dock: top;
+    height: 1;
+    background: $panel;
+    color: $foreground;
+    padding: 0 1;
+}
+
+#message-log {
+    height: 1fr;
+    border: round $panel;
+    padding: 0 1;
+    background: $surface;
+}
+
+#composer {
+    dock: bottom;
+    height: 3;
+    border: solid $primary;
+    background: $surface;
+}
+
+#composer:focus {
+    border: double $primary;
+}
+
+ApprovalModal {
+    align: center middle;
+}
+
+#approval-dialog {
+    width: 72;
+    height: auto;
+    border: thick $primary;
+    background: $surface;
+    padding: 1 2;
+}

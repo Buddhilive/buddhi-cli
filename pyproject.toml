@@ -1,0 +1,77 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "buddhi-ai"
+version = "2.0.0"
+description = "Local-only multi-surface agentic coding platform powered by LiteRT-LM CLI"
+readme = "AGENTS.md"
+license = { text = "MIT" }
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "httpx>=0.27.0",
+    "pydantic>=2.9.0",
+    "typer>=0.12.0",
+    "textual>=1.0.0",
+    "pyyaml>=6.0.2",
+    "croniter>=3.0.0",
+    "websockets>=13.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+    "ruff>=0.7.0",
+    "mypy>=1.13.0",
+    "types-PyYAML>=6.0.12",
+]
+
+[project.scripts]
+buddhi = "buddhi.cli.app:main"
+buddhi-mcp = "buddhi.mcp_server.server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/buddhi"]
+exclude = [
+    "temp",
+    "web-ui/node_modules",
+    "web-ui/.angular",
+    "desktop/src-tauri/target",
+    "desktop/src-tauri/gen",
+]
+
+[tool.hatch.build.targets.sdist]
+exclude = [
+    "temp",
+    "web-ui/node_modules",
+    "web-ui/.angular",
+    "desktop/src-tauri/target",
+    "desktop/src-tauri/gen",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+markers = [
+    "smoke: end-to-end smoke checks",
+    "live_llm: requires local litert-lm binary and Gemma 4 E4B weights",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = false
+warn_unused_ignores = true
+ignore_missing_imports = true
+mypy_path = "src"
