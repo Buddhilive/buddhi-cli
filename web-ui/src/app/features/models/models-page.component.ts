@@ -1,0 +1,73 @@
+import { Component, OnInit, inject, signal } from '@angular/core';
+import { RpcClientService } from '../../core/rpc/rpc-client.service';
+import { LkBadgeComponent } from '../../components/ui/badge.component';
+import { LkButtonComponent } from '../../components/ui/button.component';
+import { LkCardComponent } from '../../components/ui/card.component';
+
+@Component({
+  selector: 'app-models-page',
+  imports: [LkCardComponent, LkButtonComponent, LkBadgeComponent],
+  template: `
+    <div class="space-y-4">
+      <header class="flex items-center justify-between">
+        <div>
+          <h1 class="text-xl font-semibold tracking-tight">Local Models (LiteRT-LM)</h1>
+          <p class="text-xs text-[var(--muted-foreground)]">Strictly local inference via litert-lm serve</p>
+        </div>
+        <div class="flex gap-2">
+          <lk-button variant="outline" size="sm" (click)="refresh()">Refresh</lk-button>
+          <lk-button variant="primary" size="sm" (click)="restart()">Restart Runtime</lk-button>
+        </div>
+      </header>
+
+      <lk-card heading="Runtime Status">
+        <div class="flex flex-wrap items-center gap-3 text-sm">
+          <lk-badge [tone]="status().healthy ? 'accent' : 'danger'">
+            {{ status().healthy ? 'Healthy' : 'Stopped' }}
+          </lk-badge>
+          <span>Backend: <strong>{{ status().backend }}</strong></span>
+          <span>Default: <code>{{ status().default_model }}</code></span>
+        </div>
+      </lk-card>
+
+      <lk-card heading="Installed Models">
+        <ul class="space-y-2 text-sm">
+          @for (m of models(); track m) {
+            <li class="rounded border bg-[var(--muted)] px-3 py-2 font-mono text-xs">{{ m }}</li>
+          } @empty {
+            <li class="text-[var(--muted-foreground)]">No local models reported yet.</li>
+          }
+        </ul>
+      </lk-card>
+    </div>
+  `,
+})
+export class ModelsPageComponent implements OnInit {
+  private readonly rpc = inject(RpcClientService);
+  protected readonly models = signal<string[]>([]);
+  protected readonly status = signal({
+    healthy: false,
+    backend: 'gpu',
+    default_model: 'gemma-4-E4B-it.litertlm',
+  });
+
+  ngOnInit(): void {
+    void this.refresh();
+  }
+
+  protected async refresh(): Promise<void> {
+    if (!this.rpc.connected()) return;
+    const [st, ls] = await Promise.all([
+      this.rpc.call<{ healthy: boolean; backend: string; default_model: string }>('model/status'),
+      this.rpc.call<{ models: string[] }>('model/list'),
+    ]);
+    this.status.set(st);
+    this.models.set(ls.models ?? []);
+  }
+
+  protected async restart(): Promise<void> {
+    if (!this.rpc.connected()) return;
+    await this.rpc.call('model/restart');
+    await this.refresh();
+  }
+}

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
+from buddhi.core.tools.terminal import run_terminal_command
 from buddhi.storage.repositories import GoalRecord, Repositories
 
 MAX_STALLS = 3
@@ -214,3 +216,107 @@ class GoalEngine:
         if user_denied_approval:
             return True
         return goal.completed_turns >= MIN_TURNS_BEFORE_SELF_BLOCK
+
+    async def run_verification_pipeline(
+        self,
+        goal_id: str,
+        *,
+        workspace: Path,
+        turn_id: str | None = None,
+        timeout_s: float = 60.0,
+    ) -> GoalRecord:
+        """Tiered verification: rule checks -> verify_cmds -> fail-closed escalation."""
+        goal = self.repos.get_goal(goal_id)
+        if goal is None:
+            raise KeyError(f"Goal not found: {goal_id}")
+        if not goal.verify_cmds:
+            return self.apply_verdict(
+                goal_id,
+                GoalVerdictInput(
+                    objective_version=goal.objective_version,
+                    stage="rule",
+                    confirmed=True,
+                    justification="No verification commands configured; rule check passed.",
+                ),
+                turn_id=turn_id,
+            )
+
+        self.repos.update_goal(goal_id, state="verify")
+        for cmd in goal.verify_cmds:
+            try:
+                res = await run_terminal_command(cmd, workspace, timeout_s=timeout_s)
+            except FileNotFoundError as exc:
+                return self.apply_verdict(
+                    goal_id,
+                    GoalVerdictInput(
+                        objective_version=goal.objective_version,
+                        stage="command",
+                        confirmed=False,
+                        verifier_unavailable=True,
+                        justification=f"Verifier unavailable for `{cmd}`: {exc}",
+                    ),
+                    turn_id=turn_id,
+                )
+            except Exception as exc:
+                return self.apply_verdict(
+                    goal_id,
+                    GoalVerdictInput(
+                        objective_version=goal.objective_version,
+                        stage="command",
+                        confirmed=False,
+                        verifier_unavailable=True,
+                        justification=f"Verifier error for `{cmd}`: {exc}",
+                    ),
+                    turn_id=turn_id,
+                )
+            exit_code = int(res.get("exit_code", 1))
+            if exit_code != 0:
+                stderr = str(res.get("stderr", "") or res.get("stdout", ""))[:500]
+                marker = f"{cmd}:exit={exit_code}:{stderr[:80]}"
+                return self.apply_verdict(
+                    goal_id,
+                    GoalVerdictInput(
+                        objective_version=goal.objective_version,
+                        stage="command",
+                        confirmed=False,
+                        progress_marker=marker,
+                        justification=f"Command `{cmd}` exited with {exit_code}.",
+                        evidence={"command": cmd, "exit_code": exit_code, "output": stderr},
+                    ),
+                    turn_id=turn_id,
+                )
+
+        return self.apply_verdict(
+            goal_id,
+            GoalVerdictInput(
+                objective_version=goal.objective_version,
+                stage="command",
+                confirmed=True,
+                justification="All verification commands exited 0.",
+                evidence={"commands": goal.verify_cmds},
+            ),
+            turn_id=turn_id,
+        )
+
+
+@dataclass
+class GoalRuntimeContext:
+    """Turn-scoped helper exposing get_goal, update_goal, and propose_goal_checks."""
+
+    engine: GoalEngine
+    thread_id: str
+
+    def get_goal(self) -> GoalRecord | None:
+        return self.engine.repos.get_active_goal(self.thread_id)
+
+    def update_goal(self, objective: str) -> GoalRecord:
+        active = self.get_goal()
+        if active is None:
+            return self.engine.create_goal(self.thread_id, objective)
+        return self.engine.edit_objective(active.id, objective)
+
+    def propose_goal_checks(self, command: str, reason: str) -> GoalRecord:
+        active = self.get_goal()
+        if active is None:
+            raise KeyError(f"No active goal for thread: {self.thread_id}")
+        return self.engine.propose_check(active.id, command, reason)

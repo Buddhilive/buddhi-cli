@@ -102,10 +102,10 @@ description: "Task list for Buddhi Agentic Platform (DeepCode migration with Lit
 ### Implementation for User Story 2
 
 - [x] T032 [P] [US2] Implement `BUDDHI_DARK` and `BUDDHI_LIGHT` Textual `Theme` definitions synced to `DESIGN.md` hex tokens in `src/buddhi/tui/themes.py` and Textual stylesheet in `src/buddhi/tui/styles/app.tcss` (high-contrast focus rings, reduced-motion / `NO_COLOR` support)
-- [ ] T033 [P] [US2] Implement async loopback WebSocket RPC client with `event/replay` reconnect in `src/buddhi/tui/rpc_bridge.py`
-- [ ] T034 [P] [US2] Build TUI widgets in `src/buddhi/tui/widgets/`: `message_log.py` (streaming Markdown + syntax highlight + `You:`/`Buddhi:` labels), `composer.py` (`@file` and `/slash` completion popovers), `status_bar.py` (model, GPU/CPU badge, token pressure, goal status), `tool_card.py` (collapsible tool/diff preview)
-- [ ] T035 [US2] Build TUI screens in `src/buddhi/tui/screens/`: `main_screen.py`, `approval_modal.py` (focus-trapped `ModalScreen`), `session_modal.py`, `inspector_modal.py` (diff/terminal/`.agents/` viewer) and wire `BuddhiTuiApp` in `src/buddhi/tui/app.py` (`Ctrl+K`, `Ctrl+T`, `Ctrl+N`, `Ctrl+S`, `Ctrl+I`, `Esc`)
-- [ ] T036 [US2] Wire `buddhi` default callback, `buddhi tui`, and `buddhi chat` in `src/buddhi/cli/app.py`
+- [x] T033 [P] [US2] Implement async loopback WebSocket RPC client with `event/replay` reconnect in `src/buddhi/tui/rpc_bridge.py`
+- [x] T034 [P] [US2] Build TUI widgets in `src/buddhi/tui/widgets/`: `message_log.py` (streaming Markdown + syntax highlight + `You:`/`Buddhi:` labels), `composer.py` (`@file` and `/slash` completion popovers), `status_bar.py` (model, GPU/CPU badge, token pressure, goal status), `tool_card.py` (collapsible tool/diff preview)
+- [x] T035 [US2] Build TUI screens in `src/buddhi/tui/screens/`: `main_screen.py`, `approval_modal.py` (focus-trapped `ModalScreen`), `session_modal.py`, `inspector_modal.py` (diff/terminal/`.agents/` viewer) and wire `BuddhiTuiApp` in `src/buddhi/tui/app.py` (`Ctrl+K`, `Ctrl+T`, `Ctrl+N`, `Ctrl+S`, `Ctrl+I`, `Esc`)
+- [x] T036 [US2] Wire `buddhi` default callback, `buddhi tui`, and `buddhi chat` in `src/buddhi/cli/app.py`
 
 **Checkpoint**: US1 and US2 both work independently against the local `buddhi` daemon.
 
@@ -119,20 +119,20 @@ description: "Task list for Buddhi Agentic Platform (DeepCode migration with Lit
 
 ### Tests for User Story 3 (Write First — Fail Before Implementing) ⚠️
 
-- [ ] T037 [P] [US3] Write Vitest unit/component tests for `TicketAuthService` (hash strip + single exchange), `RpcClientService` (`1013` reconnect + `event/replay` + drain banner), and `ThemeService` (`light`/`dark`/`system`) in `web-ui/src/app/core/` (`*.spec.ts`)
-- [ ] T038 [P] [US3] Write Vitest keyboard/ARIA tests (`web-ui/src/app/app.a11y.spec.ts`) verifying skip link, landmarks, `aria-current="page"`, focus-trapped `LkDialog` approvals, `role="log"` + standing `role="status"` streaming pattern (no `aria-live` on streaming tokens), icon-button labels, and `prefers-reduced-motion`
+- [x] T037 [P] [US3] Write Vitest unit/component tests for `TicketAuthService` (hash strip + single exchange), `RpcClientService` (`1013` reconnect + `event/replay` + drain banner), and `ThemeService` (`light`/`dark`/`system`) in `web-ui/src/app/core/` (`*.spec.ts`)
+- [x] T038 [P] [US3] Write Vitest keyboard/ARIA tests (`web-ui/src/app/app.a11y.spec.ts`) verifying skip link, landmarks, `aria-current="page"`, focus-trapped `LkDialog` approvals, `role="log"` + standing `role="status"` streaming pattern (no `aria-live` on streaming tokens), icon-button labels, and `prefers-reduced-motion`
 
 ### Implementation for User Story 3
 
 - [x] T039 [P] [US3] Author `web-ui/src/index.html` (`<html lang="en">`, zero external URLs) and `web-ui/src/styles.css` (bundled `@fontsource/{geist,geist-mono,source-serif-4}`, OKLCH light/dark tokens + AA remediations, `@theme inline`, `.lk-disclosure-panel`, `prefers-reduced-motion: reduce`, Shiki dark theme)
-- [ ] T040 [P] [US3] Implement core WebUI services in `web-ui/src/app/core/`: `auth/ticket-auth.service.ts` (`sessionStorage`/memory only), `rpc/rpc.types.ts` (generated/synced from `buddhi schema`), `rpc/rpc-client.service.ts`, `state/theme.service.ts`, `state/a11y-announcer.service.ts`, `state/workspace-store.service.ts`
-- [ ] T041 [P] [US3] Implement `angular.lk` UI primitives under `web-ui/src/app/components/ui/` (`sidebar`, `button`, `dialog`, `alert-dialog`, `dropdown-menu`, `sonner`/`LkToaster` with persistent actionable toasts, `tabs`, `card`, `badge`, `input`, `prompt-input`, `conversation`, `message`, `reasoning`, `chain-of-thought`, `command`, `sheet`, `collapsible`, `progress`, `skeleton`, `tooltip`, `separator`) backed by `@angular/cdk`
-- [ ] T042 [US3] Implement `WorkspaceShellComponent` (`LkSidebarProvider` + `<nav aria-label="Primary navigation">` + `<main id="main-content" tabindex="-1">`), `ModeToggleComponent`, and global focus-trapped `ApprovalDialogComponent` under `web-ui/src/app/components/` plus `app.ts`/`app.html`/`app.config.ts` (skip link, `TitleStrategy`, focus-on-nav) and lazy routes in `web-ui/src/app/app.routes.ts`
-- [ ] T043 [P] [US3] Implement Chat & Inspector feature (`web-ui/src/app/features/chat/`: message list with Shiki/marked, composer with `@file`/`/` completion, collapsible Diff/Terminal/Files inspector) and History (`web-ui/src/app/features/history/`)
-- [ ] T044 [P] [US3] Implement Models (LiteRT-LM lifecycle & Gemma 4 E4B/E2B controls) in `web-ui/src/app/features/models/` and Customizations (`.agents/` skills, rules, hooks trust digests, agents, plugins, MCP) in `web-ui/src/app/features/customizations/`
-- [ ] T045 [P] [US3] Implement Approvals (`web-ui/src/app/features/approvals/`), Usage (`web-ui/src/app/features/usage/`), Settings (`web-ui/src/app/features/settings/`), and System Info (`web-ui/src/app/features/system-info/` including desktop sidecar recovery banner)
-- [ ] T046 [US3] Implement `buddhi web` CLI launcher in `src/buddhi/cli/daemon_cmds.py` (ensures daemon is running, issues one-time ticket, opens `http://127.0.0.1:<port>/#ticket=<token>`) and static asset resolution (`BUDDHI_WEB_DIST` -> packaged `buddhi/web_static` -> `web-ui/dist/web-ui/browser`) in `src/buddhi/app_server/server.py`
-- [ ] T047 [US3] Run WebUI A11Y verification gates: `buddhi scripts contrast --css web-ui/src/styles.css --page-bg "#e8ebed"`, `--page-bg "#1c2433"`, and `buddhi scripts verify-a11y web-ui --src src`; resolve any CRITICAL/HIGH findings
+- [x] T040 [P] [US3] Implement core WebUI services in `web-ui/src/app/core/`: `auth/ticket-auth.service.ts` (`sessionStorage`/memory only), `rpc/rpc.types.ts` (generated/synced from `buddhi schema`), `rpc/rpc-client.service.ts`, `state/theme.service.ts`, `state/a11y-announcer.service.ts`, `state/workspace-store.service.ts`
+- [x] T041 [P] [US3] Implement `angular.lk` UI primitives under `web-ui/src/app/components/ui/` (`sidebar`, `button`, `dialog`, `alert-dialog`, `dropdown-menu`, `sonner`/`LkToaster` with persistent actionable toasts, `tabs`, `card`, `badge`, `input`, `prompt-input`, `conversation`, `message`, `reasoning`, `chain-of-thought`, `command`, `sheet`, `collapsible`, `progress`, `skeleton`, `tooltip`, `separator`) backed by `@angular/cdk`
+- [x] T042 [US3] Implement `WorkspaceShellComponent` (`LkSidebarProvider` + `<nav aria-label="Primary navigation">` + `<main id="main-content" tabindex="-1">`), `ModeToggleComponent`, and global focus-trapped `ApprovalDialogComponent` under `web-ui/src/app/components/` plus `app.ts`/`app.html`/`app.config.ts` (skip link, `TitleStrategy`, focus-on-nav) and lazy routes in `web-ui/src/app/app.routes.ts`
+- [x] T043 [P] [US3] Implement Chat & Inspector feature (`web-ui/src/app/features/chat/`: message list with Shiki/marked, composer with `@file`/`/` completion, collapsible Diff/Terminal/Files inspector) and History (`web-ui/src/app/features/history/`)
+- [x] T044 [P] [US3] Implement Models (LiteRT-LM lifecycle & Gemma 4 E4B/E2B controls) in `web-ui/src/app/features/models/` and Customizations (`.agents/` skills, rules, hooks trust digests, agents, plugins, MCP) in `web-ui/src/app/features/customizations/`
+- [x] T045 [P] [US3] Implement Approvals (`web-ui/src/app/features/approvals/`), Usage (`web-ui/src/app/features/usage/`), Settings (`web-ui/src/app/features/settings/`), and System Info (`web-ui/src/app/features/system-info/` including desktop sidecar recovery banner)
+- [x] T046 [US3] Implement `buddhi web` CLI launcher in `src/buddhi/cli/daemon_cmds.py` (ensures daemon is running, issues one-time ticket, opens `http://127.0.0.1:<port>/#ticket=<token>`) and static asset resolution (`BUDDHI_WEB_DIST` -> packaged `buddhi/web_static` -> `web-ui/dist/web-ui/browser`) in `src/buddhi/app_server/server.py`
+- [x] T047 [US3] Run WebUI A11Y verification gates: `buddhi scripts contrast --css web-ui/src/styles.css --page-bg "#e8ebed"`, `--page-bg "#1c2433"`, and `buddhi scripts verify-a11y web-ui --src src`; resolve any CRITICAL/HIGH findings
 
 **Checkpoint**: `buddhi web` serves the complete Angular 22 + `angular.lk` workspace with verified WCAG 2.2 AA contrast and static checks.
 
@@ -151,9 +151,9 @@ description: "Task list for Buddhi Agentic Platform (DeepCode migration with Lit
 
 ### Implementation for User Story 4
 
-- [ ] T050 [US4] Implement `SidecarManager` in `desktop/src-tauri/src/sidecar.rs` (probes `GET http://127.0.0.1:7420/health` to attach or spawns `buddhi serve --host 127.0.0.1 --port 7420`, `AtomicU64` generation guard, `45s` `initialize` readiness handshake, `35s` shutdown grace + process-tree kill covering child `litert-lm`, `sidecar://state-changed` event)
-- [ ] T051 [US4] Implement Tauri IPC commands (`sidecar_status`, `sidecar_restart`, `get_daemon_session`, workspace folder picker) and `RunEvent::ExitRequested` teardown in `desktop/src-tauri/src/lib.rs` and `desktop/src-tauri/src/main.rs` (`withGlobalTauri: false`)
-- [ ] T052 [P] [US4] Implement cross-platform OS service installers in `src/buddhi/service/` (`base.py`, `windows_task.py`, `launchd.py`, `systemd_user.py`) and wire `buddhi service install|start|stop|status|uninstall` + `buddhi desktop` launcher in `src/buddhi/cli/daemon_cmds.py`
+- [x] T050 [US4] Implement `SidecarManager` in `desktop/src-tauri/src/sidecar.rs` (probes `GET http://127.0.0.1:7420/health` to attach or spawns `buddhi serve --host 127.0.0.1 --port 7420`, `AtomicU64` generation guard, `45s` `initialize` readiness handshake, `35s` shutdown grace + process-tree kill covering child `litert-lm`, `sidecar://state-changed` event)
+- [x] T051 [US4] Implement Tauri IPC commands (`sidecar_status`, `sidecar_restart`, `get_daemon_session`, workspace folder picker) and `RunEvent::ExitRequested` teardown in `desktop/src-tauri/src/lib.rs` and `desktop/src-tauri/src/main.rs` (`withGlobalTauri: false`)
+- [x] T052 [P] [US4] Implement cross-platform OS service installers in `src/buddhi/service/` (`base.py`, `windows_task.py`, `launchd.py`, `systemd_user.py`) and wire `buddhi service install|start|stop|status|uninstall` + `buddhi desktop` launcher in `src/buddhi/cli/daemon_cmds.py`
 
 **Checkpoint**: Tauri v2 Desktop builds cleanly from source, attaches/spawns the local daemon with zero orphans, and OS services install user-scoped manifests cleanly.
 
@@ -168,16 +168,16 @@ description: "Task list for Buddhi Agentic Platform (DeepCode migration with Lit
 ### Tests for User Story 5 (Write First — Fail Before Implementing) ⚠️
 
 - [x] T053 [P] [US5] Write `/goal` state-machine unit tests in `tests/unit/test_goal_machine.py` (all transitions, `settle()`, hold cap `3`, premature self-block guard `<3` turns, stall cap `3`, rejection cap `10`, `impossible=true`, stale `expected_objective` verdict discard, two-step proposed check confirmation)
-- [ ] T054 [P] [US5] Write `/goal` runner integration tests in `tests/integration/test_goal_runner.py` (tiered pipeline: rule -> RTK-compressed `verify_cmd` -> optional reviewer, fail-closed exception, unavailable verifier -> `escalated` without incrementing rejections)
-- [ ] T055 [P] [US5] Write Paper2Code workflow & scheduled automation integration tests in `tests/integration/test_workflows_automations.py` (stage notifications, cron/interval trigger, SQLite run history, non-interactive approval enforcement)
+- [x] T054 [P] [US5] Write `/goal` runner integration tests in `tests/integration/test_goal_runner.py` (tiered pipeline: rule -> RTK-compressed `verify_cmd` -> optional reviewer, fail-closed exception, unavailable verifier -> `escalated` without incrementing rejections)
+- [x] T055 [P] [US5] Write Paper2Code workflow & scheduled automation integration tests in `tests/integration/test_workflows_automations.py` (stage notifications, cron/interval trigger, SQLite run history, non-interactive approval enforcement)
 
 ### Implementation for User Story 5
 
-- [ ] T056 [US5] Implement `GoalEngine` and turn-scoped `GoalRuntimeContext` (`get_goal`, `update_goal`, `propose_goal_checks`) in `src/buddhi/core/goal_engine.py` and RPC handlers in `src/buddhi/app_server/handlers/goal.py`
-- [ ] T057 [P] [US5] Implement Paper2Code `WorkflowService` (`ingest_spec -> plan_architecture -> extract_components -> generate_code -> verify`) in `src/buddhi/core/workflow_service.py` and `SchedulerService` (cron/interval/once asyncio loop) in `src/buddhi/core/scheduler_service.py`
-- [ ] T058 [US5] Implement RPC handlers in `src/buddhi/app_server/handlers/automation.py` (`workflow/*`, `schedule/*`, `automation/*`), register them in `src/buddhi/app_server/dispatcher.py` (slow pool for runs/verify), and wire CLI commands (`buddhi loop`, `buddhi workflow`, `buddhi schedule`, `buddhi automation`) in `src/buddhi/cli/exec_cmds.py` and `src/buddhi/cli/automation_cmds.py`
-- [ ] T059 [P] [US5] Add `/goal`, `/workflow`, and `/schedule` slash commands and goal-state inspector panel in `src/buddhi/tui/widgets/composer.py` and `src/buddhi/tui/screens/inspector_modal.py`
-- [ ] T060 [P] [US5] Implement WebUI feature pages for Goals (`web-ui/src/app/features/goals/`), Paper2Code Workflows (`web-ui/src/app/features/workflows/`), and Scheduled Automations (`web-ui/src/app/features/automations/`) with full keyboard/ARIA parity
+- [x] T056 [US5] Implement `GoalEngine` and turn-scoped `GoalRuntimeContext` (`get_goal`, `update_goal`, `propose_goal_checks`) in `src/buddhi/core/goal_engine.py` and RPC handlers in `src/buddhi/app_server/handlers/goal.py`
+- [x] T057 [P] [US5] Implement Paper2Code `WorkflowService` (`ingest_spec -> plan_architecture -> extract_components -> generate_code -> verify`) in `src/buddhi/core/workflow_service.py` and `SchedulerService` (cron/interval/once asyncio loop) in `src/buddhi/core/scheduler_service.py`
+- [x] T058 [US5] Implement RPC handlers in `src/buddhi/app_server/handlers/automation.py` (`workflow/*`, `schedule/*`, `automation/*`), register them in `src/buddhi/app_server/dispatcher.py` (slow pool for runs/verify), and wire CLI commands (`buddhi loop`, `buddhi workflow`, `buddhi schedule`, `buddhi automation`) in `src/buddhi/cli/exec_cmds.py` and `src/buddhi/cli/automation_cmds.py`
+- [x] T059 [P] [US5] Add `/goal`, `/workflow`, and `/schedule` slash commands and goal-state inspector panel in `src/buddhi/tui/widgets/composer.py` and `src/buddhi/tui/screens/inspector_modal.py`
+- [x] T060 [P] [US5] Implement WebUI feature pages for Goals (`web-ui/src/app/features/goals/`), Paper2Code Workflows (`web-ui/src/app/features/workflows/`), and Scheduled Automations (`web-ui/src/app/features/automations/`) with full keyboard/ARIA parity
 
 **Checkpoint**: Full DeepCode feature parity operates across CLI, TUI, WebUI, and Desktop against the single local LiteRT-LM runtime.
 
@@ -187,10 +187,10 @@ description: "Task list for Buddhi Agentic Platform (DeepCode migration with Lit
 
 **Purpose**: Bundle compiled WebUI into Python wheel, harden CI/publish pipeline, complete independent A11Y verification, and validate all success criteria (`SC-001`–`SC-007`).
 
-- [ ] T061 Configure Hatch/uv wheel packaging in `pyproject.toml` to bundle `web-ui/dist/web-ui/browser` into `buddhi/web_static/` and exclude `temp/`, `web-ui/node_modules/`, `web-ui/.angular/`, `desktop/src-tauri/target/`, and `desktop/src-tauri/gen/`
-- [ ] T062 [P] Update `.github/workflows/publish.yml` to build `web-ui/` with `pnpm`, verify `index.html`, run `uv build`, and run L0–L2 verification gates (`ruff`, `mypy`, `pytest`, `vitest`, `cargo clippy`, `cargo test`)
-- [ ] T063 [P] Run `fresh-context` independent subagent A11Y verification reproducing `buddhi scripts verify-a11y` and `buddhi scripts contrast` across light and dark modes; record evidence and manual keyboard/screen-reader checklist in `REPORT.md` and `A11Y-DECISIONS.md`
-- [ ] T064 Verify wheel build integrity (`uv build`), clean-room hygiene (`tests/static/test_hygiene.py`), zero-cloud-egress audit, and end-to-end `SC-001`–`SC-007` acceptance walkthrough (plus optional `@pytest.mark.live_llm` Gemma 4 E4B smoke when hardware is available)
+- [x] T061 Configure Hatch/uv wheel packaging in `pyproject.toml` to bundle `web-ui/dist/web-ui/browser` into `buddhi/web_static/` and exclude `temp/`, `web-ui/node_modules/`, `web-ui/.angular/`, `desktop/src-tauri/target/`, and `desktop/src-tauri/gen/`
+- [x] T062 [P] Update `.github/workflows/publish.yml` to build `web-ui/` with `pnpm`, verify `index.html`, run `uv build`, and run L0–L2 verification gates (`ruff`, `mypy`, `pytest`, `vitest`, `cargo clippy`, `cargo test`)
+- [x] T063 [P] Run `fresh-context` independent subagent A11Y verification reproducing `buddhi scripts verify-a11y` and `buddhi scripts contrast` across light and dark modes; record evidence and manual keyboard/screen-reader checklist in `REPORT.md` and `A11Y-DECISIONS.md`
+- [x] T064 Verify wheel build integrity (`uv build`), clean-room hygiene (`tests/static/test_hygiene.py`), zero-cloud-egress audit, and end-to-end `SC-001`–`SC-007` acceptance walkthrough (plus optional `@pytest.mark.live_llm` Gemma 4 E4B smoke when hardware is available)
 
 ---
 

@@ -16,6 +16,7 @@ from buddhi import __version__
 from buddhi.agents_loader.discovery import discover_agents_assets
 from buddhi.agents_loader.hooks import HookTrustGate, compute_hook_bundle_digest
 from buddhi.app_server.server import create_app
+from buddhi.cli.automation_cmds import register_automation_cli
 from buddhi.config import load_config, read_daemon_state, write_default_config
 from buddhi.core.container import AppContainer
 from buddhi.core.headless import EXIT_ERROR, EXIT_INTERRUPTED, EXIT_OK, run_headless_exec
@@ -45,6 +46,7 @@ app.add_typer(automation_app, name="automation")
 app.add_typer(schedule_app, name="schedule")
 app.add_typer(skill_app, name="skill")
 app.add_typer(mcp_app, name="mcp")
+register_automation_cli(app, workflow_app, automation_app, schedule_app)
 
 
 def _launch_tui() -> None:
@@ -138,12 +140,25 @@ def web_cmd(no_open: bool = typer.Option(False, help="Do not launch browser")) -
     except httpx.HTTPError as exc:
         typer.echo(f"Daemon not running on {base_url}. Start it with: buddhi serve", err=True)
         raise typer.Exit(code=EXIT_ERROR) from exc
-    if state is None:
+    if state is None or not state.get("local_token"):
         typer.echo("Missing daemon state token.", err=True)
         raise typer.Exit(code=EXIT_ERROR)
-    typer.echo(f"Open WebUI at {base_url}")
+    target_url = base_url
+    try:
+        resp = httpx.post(
+            f"{base_url}/auth/ticket",
+            headers={"Authorization": f"Bearer {state['local_token']}"},
+            timeout=2.0,
+        )
+        if resp.status_code == 200:
+            ticket = resp.json().get("ticket")
+            if ticket:
+                target_url = f"{base_url}/#ticket={ticket}"
+    except httpx.HTTPError:
+        pass
+    typer.echo(f"Open WebUI at {target_url}")
     if not no_open:
-        webbrowser.open(base_url)
+        webbrowser.open(target_url)
 
 
 @app.command("desktop")
@@ -331,6 +346,14 @@ def service_status_cmd() -> None:
     from buddhi.service.installers import get_service_manager
 
     typer.echo(json.dumps(get_service_manager(load_config()).status(), indent=2))
+
+
+@service_app.command("uninstall")
+def service_uninstall_cmd() -> None:
+    from buddhi.service.installers import get_service_manager
+
+    removed = get_service_manager(load_config()).uninstall()
+    typer.echo(json.dumps({"uninstalled": removed}, indent=2))
 
 
 def main() -> None:

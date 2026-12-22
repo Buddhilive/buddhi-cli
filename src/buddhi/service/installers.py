@@ -93,6 +93,13 @@ class ServiceManager:
         path.write_text(content, encoding="utf-8")
         return path
 
+    def uninstall(self) -> bool:
+        path = self.manifest_path()
+        if path.exists():
+            path.unlink()
+            return True
+        return False
+
     def status(self) -> dict[str, Any]:
         path = self.manifest_path()
         return {

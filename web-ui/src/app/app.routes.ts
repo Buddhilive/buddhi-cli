@@ -1,18 +1,82 @@
 import { Routes } from '@angular/router';
-import { PlaceholderPageComponent } from './features/placeholder-page.component';
 
 export const routes: Routes = [
   { path: '', redirectTo: 'chat', pathMatch: 'full' },
-  { path: 'chat', title: 'Chat | Buddhi', component: PlaceholderPageComponent, data: { title: 'Chat Workspace', summary: 'Streaming local LiteRT-LM conversations with @file context and inspector.' } },
-  { path: 'history', title: 'History | Buddhi', component: PlaceholderPageComponent, data: { title: 'History', summary: 'Searchable SQLite thread and turn archive.' } },
-  { path: 'models', title: 'Models | Buddhi', component: PlaceholderPageComponent, data: { title: 'Local Models (LiteRT-LM)', summary: 'Manage Gemma 4 E4B/E2B weights, GPU/CPU backend, and speculative decoding.' } },
-  { path: 'customizations', title: 'Customizations | Buddhi', component: PlaceholderPageComponent, data: { title: 'Customizations (.agents/)', summary: 'Skills, rules, digest-gated hooks, subagent presets, plugins, and stdio MCP servers.' } },
-  { path: 'goals', title: 'Goals | Buddhi', component: PlaceholderPageComponent, data: { title: 'Autonomous /goal Runner', summary: 'Verification-gated goal loop timeline, check confirmation, and stall/rejection guards.' } },
-  { path: 'workflows', title: 'Workflows | Buddhi', component: PlaceholderPageComponent, data: { title: 'Paper2Code Workflows', summary: 'Multi-stage spec/paper-to-code orchestration on the local runtime.' } },
-  { path: 'automations', title: 'Automations | Buddhi', component: PlaceholderPageComponent, data: { title: 'Scheduled Automations', summary: 'Cron and interval local agent jobs with SQLite run history.' } },
-  { path: 'approvals', title: 'Approvals | Buddhi', component: PlaceholderPageComponent, data: { title: 'Approvals', summary: 'Pending and resolved human-in-the-loop tool permission decisions.' } },
-  { path: 'usage', title: 'Usage | Buddhi', component: PlaceholderPageComponent, data: { title: 'Usage', summary: 'Local token budget and context-pressure metrics.' } },
-  { path: 'settings', title: 'Settings | Buddhi', component: PlaceholderPageComponent, data: { title: 'Settings', summary: 'Workspace and ~/.buddhi preferences, theme mode, and approval policies.' } },
-  { path: 'system-info', title: 'System Info | Buddhi', component: PlaceholderPageComponent, data: { title: 'System Info', summary: 'Daemon health, LiteRT-LM status, and desktop sidecar recovery.' } },
+  {
+    path: 'chat',
+    title: 'Chat | Buddhi',
+    loadComponent: () =>
+      import('./features/chat/chat-page.component').then((m) => m.ChatPageComponent),
+  },
+  {
+    path: 'history',
+    title: 'History | Buddhi',
+    loadComponent: () =>
+      import('./features/history/history-page.component').then((m) => m.HistoryPageComponent),
+  },
+  {
+    path: 'models',
+    title: 'Models | Buddhi',
+    loadComponent: () =>
+      import('./features/models/models-page.component').then((m) => m.ModelsPageComponent),
+  },
+  {
+    path: 'customizations',
+    title: 'Customizations | Buddhi',
+    loadComponent: () =>
+      import('./features/customizations/customizations-page.component').then(
+        (m) => m.CustomizationsPageComponent,
+      ),
+  },
+  {
+    path: 'goals',
+    title: 'Goals | Buddhi',
+    loadComponent: () =>
+      import('./features/goals/goals-page.component').then((m) => m.GoalsPageComponent),
+  },
+  {
+    path: 'workflows',
+    title: 'Workflows | Buddhi',
+    loadComponent: () =>
+      import('./features/workflows/workflows-page.component').then(
+        (m) => m.WorkflowsPageComponent,
+      ),
+  },
+  {
+    path: 'automations',
+    title: 'Automations | Buddhi',
+    loadComponent: () =>
+      import('./features/automations/automations-page.component').then(
+        (m) => m.AutomationsPageComponent,
+      ),
+  },
+  {
+    path: 'approvals',
+    title: 'Approvals | Buddhi',
+    loadComponent: () =>
+      import('./features/approvals/approvals-page.component').then(
+        (m) => m.ApprovalsPageComponent,
+      ),
+  },
+  {
+    path: 'usage',
+    title: 'Usage | Buddhi',
+    loadComponent: () =>
+      import('./features/usage/usage-page.component').then((m) => m.UsagePageComponent),
+  },
+  {
+    path: 'settings',
+    title: 'Settings | Buddhi',
+    loadComponent: () =>
+      import('./features/settings/settings-page.component').then((m) => m.SettingsPageComponent),
+  },
+  {
+    path: 'system-info',
+    title: 'System Info | Buddhi',
+    loadComponent: () =>
+      import('./features/system-info/system-info-page.component').then(
+        (m) => m.SystemInfoPageComponent,
+      ),
+  },
   { path: '**', redirectTo: 'chat' },
 ];

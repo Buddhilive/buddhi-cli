@@ -14,6 +14,8 @@ from buddhi.config import BuddhiConfig
 from buddhi.core.agent_runner import AgentRunner
 from buddhi.core.approvals import ApprovalService
 from buddhi.core.event_bus import EventBus
+from buddhi.core.scheduler_service import SchedulerService
+from buddhi.core.workflow_service import WorkflowService
 from buddhi.runtime.litert_client import LiteRTClient
 from buddhi.runtime.litert_manager import LiteRTManager
 from buddhi.storage.db import DatabaseManager
@@ -63,8 +65,29 @@ class AppContainer:
             hook_gate=self.hook_gate,
         )
         self.watcher = AgentsWatcher(self.workspace, self._on_agents_changed)
+        self.workflows = WorkflowService(self.repos, self.event_bus)
+        self.scheduler = SchedulerService(
+            self.repos,
+            self.event_bus,
+            on_trigger=self._on_automation_trigger,
+        )
         self.event_bus.register_broadcaster(self.ws_hub.broadcast)
         self.shutting_down = False
+
+    async def _on_automation_trigger(self, auto: Any) -> dict[str, Any]:
+        if auto.target_kind == "workflow":
+            run = await self.workflows.start_paper2code(
+                title=auto.name,
+                input_spec=auto.target_payload,
+                project_id=auto.project_id,
+                dry_run=bool(auto.target_payload.get("dry_run", False)),
+            )
+            return {
+                "status": "passed" if run.status == "completed" else "failed",
+                "workflow_run_id": run.id,
+                "summary": f"Workflow {run.id} finished with {run.status}",
+            }
+        return {"status": "passed", "summary": f"Scheduled job '{auto.name}' triggered"}
 
     async def _on_agents_changed(self, event_method: str) -> None:
         await self.event_bus.emit(
@@ -79,10 +102,12 @@ class AppContainer:
 
     async def start_async(self) -> None:
         self.watcher.start()
+        self.scheduler.start()
 
     async def drain_and_shutdown(self) -> dict[str, Any]:
         self.dispatcher.set_draining(True)
         self.shutting_down = True
+        await self.scheduler.stop()
         await self.watcher.stop()
         await self.litert_client.aclose()
         self.litert_manager.stop()

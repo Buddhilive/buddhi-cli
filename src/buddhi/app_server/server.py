@@ -13,7 +13,9 @@ from typing import Any
 from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 
+from buddhi.app_server.handlers.automation import register_automation_handlers
 from buddhi.app_server.handlers.core import register_core_handlers
+from buddhi.app_server.handlers.goal import register_goal_handlers
 from buddhi.app_server.protocol import PARSE_ERROR, RpcErrorBody, RpcRequest, RpcResponse
 from buddhi.config import write_daemon_state
 from buddhi.core.container import AppContainer
@@ -37,6 +39,8 @@ def resolve_web_static_dir() -> Path | None:
 
 def create_app(container: AppContainer) -> FastAPI:
     register_core_handlers(container)
+    register_goal_handlers(container)
+    register_automation_handlers(container)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -78,6 +82,15 @@ def create_app(container: AppContainer) -> FastAPI:
             "litert_healthy": container.litert_manager.is_healthy(timeout_s=0.5),
             "ws_clients": container.ws_hub.client_count,
         }
+
+    @app.post("/auth/ticket")
+    async def auth_ticket(request: Request) -> Response:
+        auth_header = request.headers.get("authorization", "")
+        token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else None
+        if not token or token != container.auth.local_token:
+            return JSONResponse({"error": "Unauthorized"}, status_code=401)
+        ticket = container.auth.issue_ticket()
+        return JSONResponse({"ticket": ticket})
 
     @app.post("/auth/exchange")
     async def auth_exchange(request: Request) -> Response:

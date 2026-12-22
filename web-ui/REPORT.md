@@ -25,3 +25,5 @@
 - `guide-buttons`: Native `<button type="button">` used for theme switch with dynamic `aria-label`.
 - `guide-navigation`: Skip link (`#main-content`), `<nav aria-label="Primary navigation">`, `<ul>`/`<li>` list, `ariaCurrentWhenActive="page"`, `<main tabindex="-1">`.
 - `guide-toasts-notifications`: Standing `<div role="status" aria-live="polite" class="sr-only">` region present for coarse state transitions (no `aria-live` on streaming tokens).
+- `guide-modals`: Native `<dialog aria-modal="true">` in `LkDialogComponent` (`showModal()`, Escape close handling, no redundant `role="dialog"`).
+- `guide-forms`: Explicit `<label for="...">` bindings (including `sr-only` labels for compact composer/inline forms) on chat, goals, workflows, and automations pages.

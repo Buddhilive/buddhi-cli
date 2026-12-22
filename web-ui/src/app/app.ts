@@ -1,15 +1,23 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, OnInit, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { ApprovalDialogComponent } from './components/approval-dialog.component';
+import { ModeToggleComponent } from './components/mode-toggle.component';
+import { TicketAuthService } from './core/auth/ticket-auth.service';
+import { RpcClientService } from './core/rpc/rpc-client.service';
+import { A11yAnnouncerService } from './core/state/a11y-announcer.service';
 import { ThemeService } from './core/state/theme.service';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, ModeToggleComponent, ApprovalDialogComponent],
   templateUrl: './app.html',
 })
-export class App {
+export class App implements OnInit {
   protected readonly theme = inject(ThemeService);
-  protected readonly announcer = signal('');
+  protected readonly announcer = inject(A11yAnnouncerService);
+  private readonly auth = inject(TicketAuthService);
+  private readonly rpc = inject(RpcClientService);
+
   protected readonly navItems = [
     { path: '/chat', label: 'Chat' },
     { path: '/history', label: 'History' },
@@ -23,4 +31,12 @@ export class App {
     { path: '/settings', label: 'Settings' },
     { path: '/system-info', label: 'System Info' },
   ];
+
+  async ngOnInit(): Promise<void> {
+    if (typeof window === 'undefined') return;
+    const token = await this.auth.exchangeTicket();
+    if (token) {
+      this.rpc.connect(token);
+    }
+  }
 }

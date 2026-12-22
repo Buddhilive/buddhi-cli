@@ -44,7 +44,11 @@ exclude = [
     "desktop/src-tauri/gen",
 ]
 
+[tool.hatch.build.targets.wheel.force-include]
+"web-ui/dist/web-ui/browser" = "buddhi/web_static"
+
 [tool.hatch.build.targets.sdist]
+artifacts = ["web-ui/dist/web-ui/browser/**"]
 exclude = [
     "temp",
     "web-ui/node_modules",
