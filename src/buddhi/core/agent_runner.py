@@ -101,7 +101,10 @@ class AgentRunner:
                         "server.warning",
                         {
                             "code": "CONTEXT_PRESSURE",
-                            "message": f"Context at {used}/{self.config.context_budget} tokens; compacting.",
+                            "message": (
+                                f"Context at {used}/{self.config.context_budget} "
+                                "tokens; compacting."
+                            ),
                         },
                         thread_id=thread_id,
                         turn_id=turn.id,
@@ -124,14 +127,11 @@ class AgentRunner:
 
                 delta_buffer: list[str] = []
 
-                def _on_delta(chunk: str) -> None:
-                    delta_buffer.append(chunk)
-
                 result = await self.litert_client.stream_chat(
                     model=chosen_model,
                     messages=messages,
                     tools=TOOL_SCHEMAS,
-                    on_delta=_on_delta,
+                    on_delta=delta_buffer.append,
                 )
                 total_in += result.prompt_tokens
                 total_out += result.completion_tokens

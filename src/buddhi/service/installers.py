@@ -57,7 +57,9 @@ def render_windows_task_xml(cfg: BuddhiConfig) -> str:
         '<?xml version="1.0" encoding="UTF-16"?>\n'
         '<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">\n'
         "  <Triggers><LogonTrigger><Enabled>true</Enabled></LogonTrigger></Triggers>\n"
-        "  <Settings><RestartOnFailure><Interval>PT1M</Interval><Count>3</Count></RestartOnFailure></Settings>\n"
+        "  <Settings><RestartOnFailure>"
+        "<Interval>PT1M</Interval><Count>3</Count>"
+        "</RestartOnFailure></Settings>\n"
         "  <Actions><Exec>\n"
         f"    <Command>{sys.executable}</Command>\n"
         f"    <Arguments>{args}</Arguments>\n"

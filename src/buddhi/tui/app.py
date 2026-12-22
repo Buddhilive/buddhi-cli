@@ -122,5 +122,6 @@ class BuddhiTuiApp(App[None]):
             return
         log.write(f"[bold]You:[/] {text}")
         log.write(
-            f"[bold #e05d38]Buddhi:[/] Queued on local daemon ({self.cfg.daemon_host}:{self.cfg.daemon_port})."
+            "[bold #e05d38]Buddhi:[/] Queued on local daemon "
+            f"({self.cfg.daemon_host}:{self.cfg.daemon_port})."
         )

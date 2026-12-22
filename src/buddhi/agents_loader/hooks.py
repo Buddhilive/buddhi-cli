@@ -17,7 +17,7 @@ MAX_HOOK_TIMEOUT_S = 30.0
 
 
 def compute_hook_bundle_digest(workspace: Path) -> str | None:
-    """Compute canonical SHA-256 over `.agents/hooks.json` and all scripts under `.agents/hooks/`."""
+    """Compute SHA-256 over `.agents/hooks.json` and scripts under `.agents/hooks/`."""
     ws = workspace.resolve()
     hooks_json = ws / ".agents" / "hooks.json"
     if not hooks_json.exists():
@@ -76,7 +76,10 @@ class HookTrustGate:
                     "event": event_name,
                     "blocked": True,
                     "reason": "untrusted_hook_bundle",
-                    "message": "Workspace .agents/hooks.json is untrusted. Run `buddhi hooks trust` to approve.",
+                    "message": (
+                        "Workspace .agents/hooks.json is untrusted. "
+                        "Run `buddhi hooks trust` to approve."
+                    ),
                 }
             ]
         try:

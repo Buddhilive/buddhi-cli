@@ -138,7 +138,8 @@ class LiteRTManager:
                 warnings.append("LITERT_GPU_FALLBACK: GPU backend failed; falling back to CPU.")
 
         raise LiteRTStartupError(
-            f"litert-lm serve failed to become healthy on {self.base_url} within {startup_timeout_s}s"
+            f"litert-lm serve failed to become healthy on {self.base_url} "
+            f"within {startup_timeout_s}s"
         )
 
     def stop(self) -> None:

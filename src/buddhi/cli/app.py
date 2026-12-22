@@ -135,9 +135,9 @@ def web_cmd(no_open: bool = typer.Option(False, help="Do not launch browser")) -
         health = httpx.get(f"{base_url}/health", timeout=1.0)
         if health.status_code != 200:
             raise httpx.HTTPError("unhealthy")
-    except httpx.HTTPError:
+    except httpx.HTTPError as exc:
         typer.echo(f"Daemon not running on {base_url}. Start it with: buddhi serve", err=True)
-        raise typer.Exit(code=EXIT_ERROR)
+        raise typer.Exit(code=EXIT_ERROR) from exc
     if state is None:
         typer.echo("Missing daemon state token.", err=True)
         raise typer.Exit(code=EXIT_ERROR)

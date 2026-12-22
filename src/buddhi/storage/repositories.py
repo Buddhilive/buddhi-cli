@@ -191,7 +191,8 @@ class Repositories:
             if row is None:
                 pid = new_id("proj")
                 conn.execute(
-                    "INSERT INTO projects (id, root_path, name, last_opened_at, created_at, updated_at) "
+                    "INSERT INTO projects "
+                    "(id, root_path, name, last_opened_at, created_at, updated_at) "
                     "VALUES (?, ?, ?, ?, ?, ?)",
                     (pid, root_path, resolved_name, now, now, now),
                 )
@@ -242,7 +243,10 @@ class Repositories:
         with self.db.write_tx() as conn:
             conn.execute(
                 """
-                INSERT INTO threads (id, project_id, title, model_id, source, metadata_json, created_at, updated_at)
+                INSERT INTO threads (
+                    id, project_id, title, model_id, source,
+                    metadata_json, created_at, updated_at
+                )
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (tid, project_id, title, model_id, source, json.dumps(metadata or {}), now, now),
@@ -325,7 +329,10 @@ class Repositories:
             turn_index = int(idx_row[0])
             conn.execute(
                 """
-                INSERT INTO turns (id, thread_id, turn_index, goal_id, status, model_id, prompt_text, started_at)
+                INSERT INTO turns (
+                    id, thread_id, turn_index, goal_id, status,
+                    model_id, prompt_text, started_at
+                )
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (turn_id, thread_id, turn_index, goal_id, status, model_id, prompt_text, now),
@@ -376,7 +383,9 @@ class Repositories:
                     else ("error" if status in {"failed", "error"} else "idle")
                 )
                 conn.execute(
-                    "UPDATE threads SET status = ?, token_usage_total = token_usage_total + ?, updated_at = ? WHERE id = ?",
+                    "UPDATE threads SET status = ?, "
+                    "token_usage_total = token_usage_total + ?, updated_at = ? "
+                    "WHERE id = ?",
                     (thread_status, input_tokens + output_tokens, now, row["thread_id"]),
                 )
 
@@ -419,8 +428,10 @@ class Repositories:
             seq = int(seq_row[0])
             conn.execute(
                 """
-                INSERT INTO turn_items
-                  (id, turn_id, thread_id, seq_in_turn, item_type, tool_name, call_id, status, content_text, payload_json, token_count, created_at)
+                INSERT INTO turn_items (
+                    id, turn_id, thread_id, seq_in_turn, item_type, tool_name,
+                    call_id, status, content_text, payload_json, token_count, created_at
+                )
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
@@ -444,7 +455,8 @@ class Repositories:
     def list_turn_items(self, thread_id: str, limit: int = 500) -> list[TurnItemRecord]:
         with self.db.read_conn() as conn:
             rows = conn.execute(
-                "SELECT * FROM turn_items WHERE thread_id = ? ORDER BY created_at ASC, seq_in_turn ASC LIMIT ?",
+                "SELECT * FROM turn_items WHERE thread_id = ? "
+                "ORDER BY created_at ASC, seq_in_turn ASC LIMIT ?",
                 (thread_id, limit),
             ).fetchall()
         return [_row_to_turn_item(r) for r in rows]
@@ -467,7 +479,10 @@ class Repositories:
         with self.db.write_tx() as conn:
             cur = conn.execute(
                 """
-                INSERT INTO events (event_id, method, thread_id, turn_id, project_id, params_json, created_at)
+                INSERT INTO events (
+                    event_id, method, thread_id, turn_id,
+                    project_id, params_json, created_at
+                )
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (event_id, method, thread_id, turn_id, project_id, json.dumps(params), now),
@@ -533,7 +548,10 @@ class Repositories:
         with self.db.write_tx() as conn:
             conn.execute(
                 """
-                INSERT INTO approvals (id, thread_id, turn_id, call_id, tool_name, risk_level, args_summary, args_json, status, created_at)
+                INSERT INTO approvals (
+                    id, thread_id, turn_id, call_id, tool_name, risk_level,
+                    args_summary, args_json, status, created_at
+                )
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
                 """,
                 (
@@ -562,7 +580,8 @@ class Repositories:
         now = utc_now_iso()
         with self.db.write_tx() as conn:
             conn.execute(
-                "UPDATE approvals SET status = ?, decided_by = ?, decision_reason = ?, decided_at = ? WHERE id = ?",
+                "UPDATE approvals SET status = ?, decided_by = ?, "
+                "decision_reason = ?, decided_at = ? WHERE id = ?",
                 (status, decided_by, reason, now, approval_id),
             )
             row = conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
@@ -572,7 +591,8 @@ class Repositories:
         with self.db.read_conn() as conn:
             if pending_only:
                 rows = conn.execute(
-                    "SELECT * FROM approvals WHERE status = 'pending' ORDER BY created_at ASC LIMIT ?",
+                    "SELECT * FROM approvals WHERE status = 'pending' "
+                    "ORDER BY created_at ASC LIMIT ?",
                     (limit,),
                 ).fetchall()
             else:
@@ -596,12 +616,16 @@ class Repositories:
         with self.db.write_tx() as conn:
             conn.execute(
                 "UPDATE goals SET state = 'cleared', updated_at = ? "
-                "WHERE thread_id = ? AND state IN ('pending', 'running', 'verify', 'retry', 'paused')",
+                "WHERE thread_id = ? AND state IN "
+                "('pending', 'running', 'verify', 'retry', 'paused')",
                 (now, thread_id),
             )
             conn.execute(
                 """
-                INSERT INTO goals (id, thread_id, objective, verify_cmds_json, max_attempts, created_at, updated_at)
+                INSERT INTO goals (
+                    id, thread_id, objective, verify_cmds_json,
+                    max_attempts, created_at, updated_at
+                )
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (gid, thread_id, objective, json.dumps(verify_cmds or []), max_attempts, now, now),
@@ -621,7 +645,8 @@ class Repositories:
     def get_active_goal(self, thread_id: str) -> GoalRecord | None:
         with self.db.read_conn() as conn:
             row = conn.execute(
-                "SELECT * FROM goals WHERE thread_id = ? AND state IN ('pending', 'running', 'verify', 'retry', 'paused') "
+                "SELECT * FROM goals WHERE thread_id = ? AND state IN "
+                "('pending', 'running', 'verify', 'retry', 'paused') "
                 "ORDER BY created_at DESC LIMIT 1",
                 (thread_id,),
             ).fetchone()
@@ -682,9 +707,11 @@ class Repositories:
         with self.db.write_tx() as conn:
             conn.execute(
                 """
-                INSERT INTO goal_verdicts
-                  (id, goal_id, turn_id, objective_version, stage, confirmed, impossible, stale, conflict,
-                   faithfulness, tokens, progress_marker, justification, evidence_json, created_at)
+                INSERT INTO goal_verdicts (
+                    id, goal_id, turn_id, objective_version, stage, confirmed,
+                    impossible, stale, conflict, faithfulness, tokens,
+                    progress_marker, justification, evidence_json, created_at
+                )
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
@@ -723,7 +750,10 @@ class Repositories:
         with self.db.write_tx() as conn:
             conn.execute(
                 """
-                INSERT INTO workflow_runs (id, project_id, thread_id, workflow_type, title, input_spec_json, created_at, updated_at)
+                INSERT INTO workflow_runs (
+                    id, project_id, thread_id, workflow_type, title,
+                    input_spec_json, created_at, updated_at
+                )
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
@@ -801,8 +831,10 @@ class Repositories:
         with self.db.write_tx() as conn:
             conn.execute(
                 """
-                INSERT INTO automations
-                  (id, project_id, name, schedule_kind, schedule_expr, target_kind, target_payload_json, next_run_at, created_at, updated_at)
+                INSERT INTO automations (
+                    id, project_id, name, schedule_kind, schedule_expr, target_kind,
+                    target_payload_json, next_run_at, created_at, updated_at
+                )
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
@@ -859,8 +891,10 @@ class Repositories:
         with self.db.write_tx() as conn:
             conn.execute(
                 """
-                INSERT INTO automation_runs
-                  (id, automation_id, thread_id, workflow_run_id, trigger_kind, status, summary_text, error_text, started_at, completed_at)
+                INSERT INTO automation_runs (
+                    id, automation_id, thread_id, workflow_run_id, trigger_kind,
+                    status, summary_text, error_text, started_at, completed_at
+                )
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
@@ -877,7 +911,8 @@ class Repositories:
                 ),
             )
             conn.execute(
-                "UPDATE automations SET last_run_at = ?, last_status = ?, next_run_at = COALESCE(?, next_run_at), updated_at = ? WHERE id = ?",
+                "UPDATE automations SET last_run_at = ?, last_status = ?, "
+                "next_run_at = COALESCE(?, next_run_at), updated_at = ? WHERE id = ?",
                 (
                     now,
                     status
@@ -896,7 +931,8 @@ class Repositories:
         with self.db.read_conn() as conn:
             if automation_id:
                 rows = conn.execute(
-                    "SELECT * FROM automation_runs WHERE automation_id = ? ORDER BY started_at DESC LIMIT ?",
+                    "SELECT * FROM automation_runs WHERE automation_id = ? "
+                    "ORDER BY started_at DESC LIMIT ?",
                     (automation_id, limit),
                 ).fetchall()
             else:
