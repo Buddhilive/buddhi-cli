@@ -1,12 +1,5 @@
 import { DOCUMENT, isPlatformBrowser } from '@angular/common';
-import {
-  DestroyRef,
-  inject,
-  Injectable,
-  PLATFORM_ID,
-  signal,
-  type Signal,
-} from '@angular/core';
+import { DestroyRef, inject, Injectable, PLATFORM_ID, signal, type Signal } from '@angular/core';
 
 export const MOBILE_BREAKPOINT = 768;
 

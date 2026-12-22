@@ -85,7 +85,7 @@ def test_migrations_are_idempotent_and_preserve_rows(tmp_path: Path) -> None:
         count_second = db.conn.execute(
             "SELECT COUNT(*) FROM schema_migrations"
         ).fetchone()[0]
-        assert count_second == count_first == 1
+        assert count_second == count_first == 2
 
         node = db.conn.execute(
             "SELECT id, kind, name FROM graph_nodes WHERE id = ?", ("tool:alpha",)

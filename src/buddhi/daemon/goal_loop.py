@@ -45,7 +45,7 @@ _SEARCH_BLOCK_RE = re.compile(
 )
 
 GoalEventCallback = Callable[[dict[str, Any]], Awaitable[None] | None]
-GoalStatus = Literal["passed", "escalated", "failed"]
+GoalStatus = Literal["passed", "escalated", "failed", "paused", "cleared"]
 
 
 def _utc_now_iso() -> str:
@@ -492,6 +492,8 @@ class GoalRunner:
         session_id: str | None = None,
         task_id: str | None = None,
         on_event: GoalEventCallback | None = None,
+        resume_event: asyncio.Event | None = None,
+        cancel_event: asyncio.Event | None = None,
     ) -> GoalResult:
         """Run up to ``max_attempts`` editing and verification cycles."""
         if max_attempts < 1:
@@ -559,6 +561,42 @@ class GoalRunner:
 
         last_tokens = 0
         for attempt in range(1, max_attempts + 1):
+            if cancel_event is not None and cancel_event.is_set():
+                await asyncio.to_thread(
+                    self._update_task_run,
+                    tid,
+                    status="cleared",
+                    attempts=attempts_used,
+                    completed=True,
+                )
+                return GoalResult(
+                    task_id=tid,
+                    status="cleared",
+                    attempts=attempts_used,
+                    diff_summary=await asyncio.to_thread(
+                        _capture_git_diff, self.workspace
+                    ),
+                    verification_output="Goal cleared by user.",
+                )
+            if resume_event is not None and not resume_event.is_set():
+                await asyncio.to_thread(
+                    self._update_task_run,
+                    tid,
+                    status="paused",
+                    attempts=attempts_used,
+                )
+                await _emit_phase(
+                    "context", last_tokens, "Goal paused; awaiting resume."
+                )
+                await resume_event.wait()
+                if cancel_event is not None and cancel_event.is_set():
+                    continue
+                await asyncio.to_thread(
+                    self._update_task_run,
+                    tid,
+                    status="running",
+                    attempts=attempts_used,
+                )
             attempts_used = attempt
 
             # 1. Context phase

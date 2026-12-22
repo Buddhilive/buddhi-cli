@@ -7,19 +7,10 @@ import {
   signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import {
-  LucideAlertTriangle,
-  LucideCheckCircle2,
-  LucideRefreshCw,
-} from '@lucide/angular';
+import { LucideAlertTriangle, LucideCheckCircle2, LucideRefreshCw } from '@lucide/angular';
 import { LkBadge } from '../../components/ui/badge';
 import { LkButton } from '../../components/ui/button';
-import {
-  LkCard,
-  LkCardContent,
-  LkCardHeader,
-  LkCardTitle,
-} from '../../components/ui/card';
+import { LkCard, LkCardContent, LkCardHeader, LkCardTitle } from '../../components/ui/card';
 import { LkIcon } from '../../components/ui/icon';
 import { LkSkeleton } from '../../components/ui/skeleton';
 import { DaemonRpcService } from '../../core/rpc/daemon-rpc.service';
@@ -220,9 +211,7 @@ export class DashboardComponent implements OnInit {
   protected readonly delegations = computed(() =>
     this.tasks().filter(
       (t) =>
-        t.status === 'pending' ||
-        t.status === 'running' ||
-        t.parent_source === 'antigravity_mcp',
+        t.status === 'pending' || t.status === 'running' || t.parent_source === 'antigravity_mcp',
     ),
   );
 

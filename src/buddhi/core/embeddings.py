@@ -151,3 +151,31 @@ class EmbeddingGemma2Provider:
 
     def embed(self, text: str) -> list[float]:
         return self.embed_batch([text])[0]
+
+
+def create_embedding_provider(
+    *,
+    backend: str | None = None,
+    dimension: int = DEFAULT_EMBEDDING_DIM,
+) -> EmbeddingProvider:
+    """Create the configured embedding provider (``hash`` default or ``gemma2``)."""
+    import os
+
+    raw = (
+        (
+            backend
+            if backend is not None
+            else os.environ.get("BUDDHI_EMBEDDING_BACKEND", "hash")
+        )
+        .strip()
+        .lower()
+    )
+    if raw in ("", "hash", "hash-tfidf"):
+        return HashTFIDFEmbeddingProvider(dimension=dimension)
+    if raw in ("gemma2", "embedding-gemma-2", "embedding_gemma_2"):
+        model_path_raw = os.environ.get("BUDDHI_EMBEDDING_MODEL_PATH", "").strip()
+        model_path = Path(model_path_raw) if model_path_raw else None
+        return EmbeddingGemma2Provider(model_path=model_path, dimension=dimension)
+    raise ValueError(
+        f"Unsupported BUDDHI_EMBEDDING_BACKEND {raw!r}; expected 'hash' or 'gemma2'."
+    )

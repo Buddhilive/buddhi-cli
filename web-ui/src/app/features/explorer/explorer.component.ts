@@ -4,7 +4,16 @@ import { LkSkeleton } from '../../components/ui/skeleton';
 import { DaemonRpcService } from '../../core/rpc/daemon-rpc.service';
 import type { GraphEdge, GraphNode, MemoryNote } from '../../core/rpc/rpc.types';
 
-const NODE_KINDS = ['all', 'code_symbol', 'file', 'tool', 'skill', 'agent', 'workflow'] as const;
+const NODE_KINDS = [
+  'all',
+  'code_symbol',
+  'file',
+  'tool',
+  'skill',
+  'agent',
+  'workflow',
+  'rule',
+] as const;
 
 @Component({
   selector: 'app-explorer',
@@ -217,11 +226,7 @@ const NODE_KINDS = ['all', 'code_symbol', 'file', 'tool', 'skill', 'agent', 'wor
           </div>
 
           @if (loading()) {
-            <div
-              aria-busy="true"
-              aria-label="Loading memory notes"
-              class="flex flex-col gap-3"
-            >
+            <div aria-busy="true" aria-label="Loading memory notes" class="flex flex-col gap-3">
               @for (i of [1, 2, 3]; track i) {
                 <div class="flex flex-col gap-2 rounded-lg border border-border bg-card p-4">
                   <lk-skeleton class="h-4 w-48" />

@@ -74,7 +74,7 @@ def _initial_schema_statements(embedding_dim: int) -> tuple[str, ...]:
         CREATE TABLE IF NOT EXISTS graph_nodes (
             id                TEXT PRIMARY KEY,
             kind              TEXT NOT NULL
-                              CHECK (kind IN ('file', 'code_symbol', 'tool', 'skill', 'agent', 'workflow', 'memory_note')),
+                              CHECK (kind IN ('file', 'code_symbol', 'tool', 'skill', 'agent', 'workflow', 'rule', 'memory_note')),
             name              TEXT NOT NULL,
             summary           TEXT NOT NULL DEFAULT '',
             payload_json      TEXT NOT NULL DEFAULT '{}',
@@ -144,7 +144,7 @@ def _initial_schema_statements(embedding_dim: int) -> tuple[str, ...]:
             goal               TEXT NOT NULL,
             verify_cmd         TEXT NOT NULL,
             status             TEXT NOT NULL DEFAULT 'pending'
-                               CHECK (status IN ('pending', 'running', 'passed', 'failed', 'escalated')),
+                               CHECK (status IN ('pending', 'running', 'paused', 'passed', 'failed', 'escalated', 'cleared')),
             attempts           INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
             max_attempts       INTEGER NOT NULL DEFAULT 3 CHECK (max_attempts > 0),
             last_diff          TEXT,
@@ -269,15 +269,138 @@ class CoreDatabase:
                 if 1 not in applied:
                     for stmt in _initial_schema_statements(self.embedding_dim):
                         conn.execute(stmt)
+                    now = _utc_now_iso()
                     conn.execute(
                         "INSERT INTO schema_migrations (version, name, applied_at) "
                         "VALUES (?, ?, ?)",
-                        (1, "initial_core_schema", _utc_now_iso()),
+                        (1, "initial_core_schema", now),
                     )
+                    conn.execute(
+                        "INSERT INTO schema_migrations (version, name, applied_at) "
+                        "VALUES (?, ?, ?)",
+                        (2, "add_rule_kind_and_goal_states", now),
+                    )
+                elif 2 not in applied:
+                    self._apply_migration_v2(conn)
         except (sqlite3.Error, ValueError) as exc:
             raise SchemaMigrationError(
                 f"Failed migrating core database {self.db_path}: {exc}"
             ) from exc
+
+    def _apply_migration_v2(self, conn: sqlite3.Connection) -> None:
+        """Rebuild ``graph_nodes`` (add ``rule``) and ``task_runs`` (add ``paused``/``cleared``)."""
+        # SQLite requires PRAGMA foreign_keys = OFF outside active transactions to
+        # rebuild tables referenced by FKs without triggering cascades.
+        in_tx = self._tx_depth > 0
+        if in_tx:
+            self.conn.execute("COMMIT")
+            self._tx_depth -= 1
+        self.conn.execute("PRAGMA foreign_keys = OFF")
+        try:
+            self.conn.execute("BEGIN IMMEDIATE")
+            self.conn.execute(
+                """
+                CREATE TABLE graph_nodes_v2 (
+                    id                TEXT PRIMARY KEY,
+                    kind              TEXT NOT NULL
+                                      CHECK (kind IN ('file', 'code_symbol', 'tool', 'skill', 'agent', 'workflow', 'rule', 'memory_note')),
+                    name              TEXT NOT NULL,
+                    summary           TEXT NOT NULL DEFAULT '',
+                    payload_json      TEXT NOT NULL DEFAULT '{}',
+                    owner_node_id     TEXT REFERENCES graph_nodes_v2(id) ON DELETE SET NULL,
+                    reliability_score REAL NOT NULL DEFAULT 1.0
+                                      CHECK (reliability_score >= 0.0 AND reliability_score <= 1.0),
+                    version           INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+                    updated_at        TEXT NOT NULL
+                )
+                """
+            )
+            self.conn.execute(
+                """
+                INSERT INTO graph_nodes_v2 (
+                    id, kind, name, summary, payload_json, owner_node_id,
+                    reliability_score, version, updated_at
+                )
+                SELECT
+                    id, kind, name, summary, payload_json, owner_node_id,
+                    reliability_score, version, updated_at
+                FROM graph_nodes
+                """
+            )
+            self.conn.execute("DROP TABLE graph_nodes")
+            self.conn.execute("ALTER TABLE graph_nodes_v2 RENAME TO graph_nodes")
+            self.conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_graph_nodes_kind ON graph_nodes(kind)"
+            )
+            self.conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_graph_nodes_owner ON graph_nodes(owner_node_id) WHERE owner_node_id IS NOT NULL"
+            )
+            self.conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_graph_nodes_kind_name ON graph_nodes(kind, name)"
+            )
+
+            self.conn.execute(
+                """
+                CREATE TABLE task_runs_v2 (
+                    id                 TEXT PRIMARY KEY,
+                    parent_source      TEXT NOT NULL,
+                    goal               TEXT NOT NULL,
+                    verify_cmd         TEXT NOT NULL,
+                    status             TEXT NOT NULL DEFAULT 'pending'
+                                       CHECK (status IN ('pending', 'running', 'paused', 'passed', 'failed', 'escalated', 'cleared')),
+                    attempts           INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+                    max_attempts       INTEGER NOT NULL DEFAULT 3 CHECK (max_attempts > 0),
+                    last_diff          TEXT,
+                    last_error_summary TEXT,
+                    created_at         TEXT NOT NULL,
+                    completed_at       TEXT
+                )
+                """
+            )
+            self.conn.execute(
+                """
+                INSERT INTO task_runs_v2 (
+                    id, parent_source, goal, verify_cmd, status,
+                    attempts, max_attempts, last_diff, last_error_summary,
+                    created_at, completed_at
+                )
+                SELECT
+                    id, parent_source, goal, verify_cmd, status,
+                    attempts, max_attempts, last_diff, last_error_summary,
+                    created_at, completed_at
+                FROM task_runs
+                """
+            )
+            self.conn.execute("DROP TABLE task_runs")
+            self.conn.execute("ALTER TABLE task_runs_v2 RENAME TO task_runs")
+            self.conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_task_runs_status_created ON task_runs(status, created_at DESC)"
+            )
+            self.conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_task_runs_parent_source ON task_runs(parent_source, created_at DESC)"
+            )
+
+            fk_violations = self.conn.execute("PRAGMA foreign_key_check").fetchall()
+            if fk_violations:
+                raise SchemaMigrationError(
+                    f"Foreign key violations after migration v2: {fk_violations!r}"
+                )
+
+            self.conn.execute(
+                "INSERT INTO schema_migrations (version, name, applied_at) "
+                "VALUES (?, ?, ?)",
+                (2, "add_rule_kind_and_goal_states", _utc_now_iso()),
+            )
+            self.conn.execute("COMMIT")
+        except BaseException:
+            if self.conn.in_transaction:
+                self.conn.execute("ROLLBACK")
+            raise
+        finally:
+            self.conn.execute("PRAGMA foreign_keys = ON")
+            if in_tx:
+                self.conn.execute("BEGIN IMMEDIATE")
+                self._tx_depth += 1
 
     @property
     def lock(self) -> threading.RLock:

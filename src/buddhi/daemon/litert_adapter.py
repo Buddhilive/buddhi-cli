@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import os
+import shlex
 import shutil
+import subprocess
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Protocol
@@ -14,6 +16,7 @@ from buddhi.core.context_manager import PromptWindow
 DEFAULT_MODEL_NAME = "gemma-4-e4b"
 DEFAULT_INFERENCE_TIMEOUT_S = 120.0
 MAX_STDOUT_BYTES = 1024 * 1024  # 1 MiB cap
+_FORBIDDEN_ARG_TOKENS = frozenset({"&&", "||", ";", "|", ">", "<", ">>", "<<"})
 
 _STRIPPED_ENV_EXACT = frozenset(
     {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"}
@@ -50,6 +53,24 @@ def _format_prompt_window(window: PromptWindow) -> str:
     return "\n\n".join(parts)
 
 
+def _parse_litert_args(raw_args: str, model_path: str) -> list[str]:
+    """Parse ``BUDDHI_LITERT_ARGS`` safely without shell invocation."""
+    stripped = raw_args.strip()
+    if not stripped:
+        return ["--model", model_path]
+    argv = shlex.split(stripped, posix=(os.name != "nt"))
+    resolved: list[str] = []
+    for token in argv:
+        if os.name == "nt" and len(token) >= 2 and token[0] == '"' and token[-1] == '"':
+            token = token[1:-1].replace('\\"', '"')
+        if token in _FORBIDDEN_ARG_TOKENS or "`" in token or "$(" in token:
+            raise LiteRTError(
+                f"Forbidden shell metacharacter in BUDDHI_LITERT_ARGS: {token!r}"
+            )
+        resolved.append(token.replace("{model}", model_path))
+    return resolved
+
+
 def _sanitized_child_env() -> dict[str, str]:
     clean: dict[str, str] = {}
     for key, value in os.environ.items():
@@ -78,11 +99,56 @@ class LiteRTLMAdapter:
         *,
         bin_path: str | None = None,
         model_path: str | None = None,
+        args_template: str | None = None,
         model_name: str = DEFAULT_MODEL_NAME,
     ) -> None:
         self._bin_override = bin_path
         self._model_override = model_path
+        self._args_override = args_template
         self.model_name = model_name
+        self._cached_version: tuple[bool, str] | None = None
+
+    def _resolve_args(self, model_path: str) -> list[str]:
+        raw_args = (
+            self._args_override
+            if self._args_override is not None
+            else os.environ.get("BUDDHI_LITERT_ARGS", "")
+        )
+        return _parse_litert_args(raw_args, model_path)
+
+    def probe_version(self, *, timeout: float = 5.0) -> tuple[bool, str]:
+        """Run a lightweight ``--version`` (fallback ``--help``) probe on the CLI binary."""
+        if self._cached_version is not None:
+            return self._cached_version
+        raw_bin, _ = self._resolve_paths()
+        if not raw_bin:
+            return False, "BUDDHI_LITERT_BIN is not set."
+        exe = shutil.which(raw_bin) or (raw_bin if Path(raw_bin).is_file() else None)
+        if not exe:
+            return False, f"BUDDHI_LITERT_BIN executable not found: {raw_bin}"
+        env = _sanitized_child_env()
+        for flag in ("--version", "--help"):
+            try:
+                proc = subprocess.run(
+                    [exe, flag],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=timeout,
+                    env=env,
+                    check=False,
+                )
+            except (OSError, subprocess.SubprocessError) as exc:
+                self._cached_version = (False, f"Probe failed: {exc}")
+                return self._cached_version
+            if proc.returncode == 0:
+                first_line = (proc.stdout or proc.stderr or "").strip().splitlines()
+                summary = first_line[0][:200] if first_line else f"ok ({flag})"
+                self._cached_version = (True, summary)
+                return self._cached_version
+        self._cached_version = (False, "LiteRT-LM CLI probe returned non-zero status.")
+        return self._cached_version
 
     def _resolve_paths(self) -> tuple[str, str]:
         raw_bin = (
@@ -143,12 +209,12 @@ class LiteRTLMAdapter:
 
         raw_bin, raw_model = self._resolve_paths()
         exe = shutil.which(raw_bin) or raw_bin
+        cli_args = self._resolve_args(raw_model)
         prompt_bytes = _format_prompt_window(window).encode("utf-8")
 
         proc = await asyncio.create_subprocess_exec(
             exe,
-            "--model",
-            raw_model,
+            *cli_args,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,

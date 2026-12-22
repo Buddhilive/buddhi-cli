@@ -62,6 +62,8 @@ class DaemonWSClient:
         self.state: ConnectionState = "disconnected"
         self.session_id: str | None = None
         self.max_token_budget: int = DEFAULT_MAX_TOKEN_BUDGET
+        self.last_seq: int = 0
+        self._has_connected_once: bool = False
 
         self._ws: Any = None
         self._runner_task: asyncio.Task[None] | None = None
@@ -178,9 +180,44 @@ class DaemonWSClient:
 
         method = msg.get("method")
         params = msg.get("params", {})
+        if method == "server.ping":
+            ws = self._ws
+            if ws is not None:
+                pong = json.dumps(
+                    {"jsonrpc": JSONRPC_VERSION, "method": "client.pong", "params": {}}
+                )
+                try:
+                    await ws.send(pong)
+                except Exception:  # noqa: BLE001, S110
+                    pass
+            return
+
+        seq = msg.get("seq")
+        if not isinstance(seq, int) and isinstance(params, dict):
+            seq = params.get("seq")
+        if isinstance(seq, int) and seq > self.last_seq:
+            self.last_seq = seq
+
         if isinstance(method, str) and self.on_notification is not None:
             safe_params = params if isinstance(params, dict) else {}
             await _maybe_await(self.on_notification(method, safe_params))
+
+    async def _replay_missed_events(self) -> None:
+        if self.last_seq <= 0:
+            return
+        try:
+            replay = await self.request(
+                "event/replay", {"since_seq": self.last_seq, "limit": 200}, timeout=5.0
+            )
+        except Exception:  # noqa: BLE001
+            return
+        if not isinstance(replay, dict):
+            return
+        events = replay.get("events")
+        if isinstance(events, list):
+            for ev in events:
+                if isinstance(ev, dict):
+                    await self._handle_raw_frame(json.dumps(ev))
 
     async def _handshake(self) -> None:
         await self.request(
@@ -227,10 +264,14 @@ class DaemonWSClient:
                     try:
                         await self._handshake()
                         delay = self.backoff_initial_s
+                        is_reconnect = self._has_connected_once
+                        self._has_connected_once = True
                         await self._set_state(
                             "connected",
                             f"Connected ({self.session_id or 'no-session'})",
                         )
+                        if is_reconnect:
+                            await self._replay_missed_events()
                         await reader
                     finally:
                         if not reader.done():

@@ -47,6 +47,7 @@ from buddhi.daemon.protocol import (
     WS_CLOSE_TRY_AGAIN_LATER,
     WS_CLOSE_UNSUPPORTED_DATA,
     WS_HEARTBEAT_INTERVAL_S,
+    WS_HEARTBEAT_TIMEOUT_S,
     DaemonDescriptor,
     JsonRpcRequest,
     error_response,
@@ -125,6 +126,7 @@ def create_app(
     max_outbox_frames: int = MAX_OUTBOX_FRAMES,
     max_outbox_bytes: int = MAX_OUTBOX_BYTES,
     heartbeat_interval_s: float = WS_HEARTBEAT_INTERVAL_S,
+    heartbeat_timeout_s: float = WS_HEARTBEAT_TIMEOUT_S,
     write_descriptor: bool = True,
     verify_timeout: float = 120.0,
 ) -> FastAPI:
@@ -258,11 +260,12 @@ def create_app(
 
         await websocket.accept()
         writer_task = asyncio.create_task(
-            _ws_writer(websocket, client, heartbeat_interval_s)
+            _ws_writer(websocket, client, heartbeat_interval_s, heartbeat_timeout_s)
         )
         try:
             while not client.closed:
                 message = await websocket.receive()
+                client.mark_activity()
                 if message.get("type") == "websocket.disconnect":
                     break
                 if message.get("bytes") is not None:
@@ -286,6 +289,14 @@ def create_app(
                             error_response(None, ERR_PARSE, "Invalid JSON").to_dict()
                         )
                     )
+                    continue
+                # Lightweight client pong notification acknowledges server.ping.
+                if (
+                    isinstance(parsed, dict)
+                    and "id" not in parsed
+                    and parsed.get("method") == "client.pong"
+                ):
+                    client.pong_event.set()
                     continue
                 try:
                     rpc_req = JsonRpcRequest.from_dict(parsed)
@@ -323,6 +334,7 @@ async def _ws_writer(
     websocket: WebSocket,
     client: ClientConnection,
     heartbeat_interval_s: float,
+    heartbeat_timeout_s: float = WS_HEARTBEAT_TIMEOUT_S,
 ) -> None:
     try:
         while True:
@@ -333,6 +345,21 @@ async def _ws_writer(
             except asyncio.TimeoutError:
                 if client.closed:
                     await websocket.close(code=client.close_code)
+                    return
+                # Send JSON-RPC ping notification and require client activity/pong.
+                client.pong_event.clear()
+                ping_payload = json.dumps(
+                    {"jsonrpc": "2.0", "method": "server.ping", "params": {}}
+                )
+                await websocket.send_text(ping_payload)
+                try:
+                    await asyncio.wait_for(
+                        client.pong_event.wait(), timeout=heartbeat_timeout_s
+                    )
+                except asyncio.TimeoutError:
+                    client.closed = True
+                    client.close_code = WS_CLOSE_GOING_AWAY
+                    await websocket.close(code=WS_CLOSE_GOING_AWAY)
                     return
                 continue
             await websocket.send_text(payload)

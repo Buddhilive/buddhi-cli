@@ -39,7 +39,7 @@ def execute_attention_route(
     """Return Phase 1 compact node summaries from ``core.db`` (omits ``payload_json``)."""
     try:
         from buddhi.core.db import CoreDatabase
-        from buddhi.core.embeddings import HashTFIDFEmbeddingProvider
+        from buddhi.core.embeddings import create_embedding_provider
         from buddhi.core.tool_attention import ToolVectorStore
     except ImportError as exc:
         return json.dumps(
@@ -52,7 +52,7 @@ def execute_attention_route(
     ws_root = _resolve_root(root_path)
     try:
         with CoreDatabase(ws_root, embedding_dim=768) as db:
-            store = ToolVectorStore(db, HashTFIDFEmbeddingProvider(dimension=768))
+            store = ToolVectorStore(db, create_embedding_provider(dimension=768))
             hits = store.search(query, kind=kind, top_k=top_k)
         return json.dumps([h.to_dict() for h in hits], ensure_ascii=False)
     except SqliteVecNotInstalledError as exc:

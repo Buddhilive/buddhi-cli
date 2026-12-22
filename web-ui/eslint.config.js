@@ -23,7 +23,7 @@ module.exports = defineConfig([
         'error',
         {
           type: 'attribute',
-          prefix: 'app',
+          prefix: ['app', 'lk'],
           style: 'camelCase',
         },
       ],
@@ -31,7 +31,7 @@ module.exports = defineConfig([
         'error',
         {
           type: 'element',
-          prefix: 'app',
+          prefix: ['app', 'lk'],
           style: 'kebab-case',
         },
       ],

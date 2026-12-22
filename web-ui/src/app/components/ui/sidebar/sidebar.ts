@@ -135,7 +135,9 @@ export class LkSidebarProvider implements OnInit {
           data-mobile="true"
           class="fixed inset-y-0 left-0 z-50 flex w-[18rem] max-w-[85vw] flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground shadow-lg"
         >
-          <div class="flex h-12 shrink-0 items-center justify-end border-b border-sidebar-border px-2">
+          <div
+            class="flex h-12 shrink-0 items-center justify-end border-b border-sidebar-border px-2"
+          >
             <button
               type="button"
               aria-label="Close navigation menu"

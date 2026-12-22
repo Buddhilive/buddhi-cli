@@ -18,7 +18,7 @@ def execute_memory_recall(
     """Query active ``memory_notes`` and optionally evicted ``recall_messages``."""
     try:
         from buddhi.core.db import CoreDatabase
-        from buddhi.core.embeddings import HashTFIDFEmbeddingProvider
+        from buddhi.core.embeddings import create_embedding_provider
         from buddhi.core.memory_engine import MemoryEngine
     except ImportError as exc:
         return json.dumps(
@@ -31,7 +31,7 @@ def execute_memory_recall(
     ws_root = (root_path or Path.cwd()).resolve()
     try:
         with CoreDatabase(ws_root, embedding_dim=768) as db:
-            engine = MemoryEngine(db, HashTFIDFEmbeddingProvider(dimension=768))
+            engine = MemoryEngine(db, create_embedding_provider(dimension=768))
             hits = engine.recall(query, top_k=top_k, include_archival=include_archival)
         return json.dumps([h.to_dict() for h in hits], ensure_ascii=False)
     except SqliteVecNotInstalledError as exc:

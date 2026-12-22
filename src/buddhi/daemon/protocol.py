@@ -34,8 +34,8 @@ WS_HEARTBEAT_TIMEOUT_S = 2.0
 NORMAL_CONCURRENCY_CAP = 8
 SLOW_CONCURRENCY_CAP = 4
 
-# Allowed Phase 3 RPC methods (local-only; zero cloud/auth/telemetry endpoints)
-PHASE3_METHODS: frozenset[str] = frozenset(
+# Allowed daemon RPC methods (local-only; zero cloud/auth/telemetry endpoints)
+DAEMON_RPC_METHODS: frozenset[str] = frozenset(
     {
         "initialize",
         "shutdown",
@@ -46,6 +46,13 @@ PHASE3_METHODS: frozenset[str] = frozenset(
         "task.get",
         "graph.query",
         "memory.search",
+        "event/replay",
+        "goal.status",
+        "goal.pause",
+        "goal.resume",
+        "goal.reopen",
+        "goal.clear",
+        "goal.checks",
     }
 )
 
@@ -56,6 +63,8 @@ DRAIN_ALLOWED_METHODS: frozenset[str] = frozenset(
         "daemon.health",
         "task.list",
         "task.get",
+        "event/replay",
+        "goal.status",
     }
 )
 

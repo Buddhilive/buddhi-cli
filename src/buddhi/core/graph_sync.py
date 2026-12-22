@@ -83,6 +83,8 @@ class SyncStats:
     edges_invalidated: int = 0
     skills_synced: int = 0
     agents_synced: int = 0
+    workflows_synced: int = 0
+    rules_synced: int = 0
     tools_synced: int = 0
     skipped_reason: str | None = None
 
@@ -228,6 +230,84 @@ def sync_capabilities_to_core(
                 )
             )
             stats.agents_synced += 1
+            count += 1
+
+    workflows_root = root / ".agents" / "workflows"
+    if workflows_root.is_dir():
+        count = 0
+        for workflow_md in sorted(workflows_root.glob("*.md")):
+            if count >= _MAX_CAPABILITY_FILES:
+                break
+            text = _read_safe_markdown(workflow_md, workflows_root)
+            if text is None:
+                continue
+            meta, body = _parse_frontmatter(text)
+            name = str(meta.get("name") or workflow_md.stem).strip()
+            if not name:
+                continue
+            desc = str(
+                meta.get("description") or (body.splitlines()[0] if body else "")
+            )
+            payload = json.dumps(
+                {
+                    "name": name,
+                    "description": desc,
+                    "path": workflow_md.relative_to(root).as_posix(),
+                    "content": text,
+                },
+                ensure_ascii=False,
+            )
+            rows.append(
+                (
+                    f"workflow:{name}",
+                    "workflow",
+                    name,
+                    _truncate_summary(desc),
+                    payload,
+                    None,
+                    now,
+                )
+            )
+            stats.workflows_synced += 1
+            count += 1
+
+    rules_root = root / ".agents" / "rules"
+    if rules_root.is_dir():
+        count = 0
+        for rule_md in sorted(rules_root.glob("*.md")):
+            if count >= _MAX_CAPABILITY_FILES:
+                break
+            text = _read_safe_markdown(rule_md, rules_root)
+            if text is None:
+                continue
+            meta, body = _parse_frontmatter(text)
+            name = str(meta.get("name") or rule_md.stem).strip()
+            if not name:
+                continue
+            desc = str(
+                meta.get("description") or (body.splitlines()[0] if body else "")
+            )
+            payload = json.dumps(
+                {
+                    "name": name,
+                    "description": desc,
+                    "path": rule_md.relative_to(root).as_posix(),
+                    "content": text,
+                },
+                ensure_ascii=False,
+            )
+            rows.append(
+                (
+                    f"rule:{name}",
+                    "rule",
+                    name,
+                    _truncate_summary(desc),
+                    payload,
+                    None,
+                    now,
+                )
+            )
+            stats.rules_synced += 1
             count += 1
 
     tool_defs = list(mcp_tools) if mcp_tools is not None else _introspect_mcp_tools()
@@ -473,12 +553,78 @@ def sync_code_graph_to_core(
             cap_stats = sync_capabilities_to_core(root, db, mcp_tools=mcp_tools)
             stats.skills_synced = cap_stats.skills_synced
             stats.agents_synced = cap_stats.agents_synced
+            stats.workflows_synced = cap_stats.workflows_synced
+            stats.rules_synced = cap_stats.rules_synced
             stats.tools_synced = cap_stats.tools_synced
 
         return stats
     finally:
         if owns_db:
             db.close()
+
+
+def sync_single_artifact_to_core(
+    workspace_root: Path,
+    db: CoreDatabase,
+    kind: str,
+    name: str,
+    artifact_path: Path,
+    *,
+    description: str | None = None,
+) -> str:
+    """Atomically upsert a single Antigravity artifact node and its embedding into ``core.db``."""
+    if kind not in {"skill", "workflow", "rule", "agent"}:
+        raise ValueError(f"Unsupported artifact kind: {kind!r}")
+
+    root = workspace_root.resolve()
+    allowed_root = root / ".agents"
+    text = _read_safe_markdown(artifact_path, allowed_root)
+    if text is None:
+        raise GraphSyncError(f"Unable to read artifact safely: {artifact_path}")
+
+    meta, body = _parse_frontmatter(text)
+    desc = (
+        description
+        if description is not None and description.strip()
+        else str(meta.get("description") or (body.splitlines()[0] if body else ""))
+    )
+    node_id = f"{kind}:{name}"
+    now = _utc_now_iso()
+    payload = json.dumps(
+        {
+            "name": name,
+            "description": desc,
+            "path": artifact_path.resolve().relative_to(root).as_posix(),
+            "content": text,
+        },
+        ensure_ascii=False,
+    )
+    summary = _truncate_summary(desc)
+
+    with db.transaction() as conn:
+        conn.execute(
+            _UPSERT_NODE_SQL,
+            (node_id, kind, name, summary, payload, None, now),
+        )
+
+    from buddhi.core.embeddings import create_embedding_provider
+    from buddhi.core.tool_attention import ToolVectorStore
+
+    provider = create_embedding_provider(dimension=db.embedding_dim)
+    store = ToolVectorStore(db, provider)
+    store.upsert_node_embedding(node_id, f"{kind} {name} {desc}")
+    return node_id
+
+
+def remove_artifact_from_core(db: CoreDatabase, kind: str, name: str) -> str:
+    """Atomically delete an Antigravity artifact node and its embedding from ``core.db``."""
+    if kind not in {"skill", "workflow", "rule", "agent"}:
+        raise ValueError(f"Unsupported artifact kind: {kind!r}")
+    node_id = f"{kind}:{name}"
+    with db.transaction() as conn:
+        conn.execute("DELETE FROM node_embeddings WHERE node_id = ?", (node_id,))
+        conn.execute("DELETE FROM graph_nodes WHERE id = ?", (node_id,))
+    return node_id
 
 
 def maybe_sync_core_db(workspace_root: Path) -> SyncStats | None:

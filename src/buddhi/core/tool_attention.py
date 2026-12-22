@@ -16,7 +16,16 @@ if TYPE_CHECKING:
     from buddhi.core.db import CoreDatabase
 
 ALLOWED_ATTENTION_KINDS = frozenset(
-    {"file", "code_symbol", "tool", "skill", "agent", "workflow", "memory_note"}
+    {
+        "file",
+        "code_symbol",
+        "tool",
+        "skill",
+        "agent",
+        "workflow",
+        "rule",
+        "memory_note",
+    }
 )
 _MAX_IN_BATCH = 500
 _MAX_TOP_K = 100

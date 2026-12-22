@@ -61,9 +61,7 @@ export class LkCardTitle {
 export class LkCardDescription {
   readonly class = input<string>('');
 
-  protected readonly hostClass = computed(() =>
-    cn('text-sm text-muted-foreground', this.class()),
-  );
+  protected readonly hostClass = computed(() => cn('text-sm text-muted-foreground', this.class()));
 }
 
 @Directive({

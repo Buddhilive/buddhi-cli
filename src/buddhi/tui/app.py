@@ -27,6 +27,59 @@ FLUSH_TOKENS = 7600
 PHASES: tuple[str, ...] = ("context", "reason", "tool", "verify")
 
 
+def parse_goal_command(raw: str) -> tuple[str, dict[str, Any]]:
+    """Parse ``/goal`` lifecycle controls, checks, or task submission."""
+    text = raw.strip()
+    if text.startswith("/goal"):
+        text = text[len("/goal") :].strip()
+    if not text:
+        return "goal.status", {}
+
+    tokens = shlex.split(text)
+    head = tokens[0].lower()
+    rest = tokens[1:]
+
+    if head in ("show", "status") and not rest:
+        return "goal.status", {}
+    if head == "pause" and not rest:
+        return "goal.pause", {}
+    if head == "resume" and not rest:
+        return "goal.resume", {}
+    if head == "reopen":
+        params: dict[str, Any] = {}
+        if rest:
+            params["task_id"] = rest[0]
+        return "goal.reopen", params
+    if head == "clear" and not rest:
+        return "goal.clear", {}
+    if head == "checks":
+        if not rest:
+            return "goal.checks", {"action": "show"}
+        sub = rest[0].lower()
+        if sub in ("show", "confirm", "dismiss", "clear"):
+            return "goal.checks", {"action": sub}
+        if sub == "add":
+            cmd = " ".join(rest[1:]).strip()
+            if not cmd:
+                raise ValueError("Usage: /goal checks add <command>")
+            return "goal.checks", {"action": "add", "cmd": cmd}
+        raise ValueError(
+            f"Unknown /goal checks action {sub!r}; expected show|add|confirm|dismiss|clear."
+        )
+
+    if head in ("set", "start") and rest:
+        text = " ".join(rest)
+
+    goal, verify_cmd, target_files = parse_goal_input(text)
+    return "task.submit", {
+        "goal": goal,
+        "verify_cmd": verify_cmd,
+        "target_files": target_files,
+        "parent_source": "tui",
+        "wait": False,
+    }
+
+
 def parse_goal_input(raw: str) -> tuple[str, str, list[str]]:
     """Parse ``/goal <goal> [--verify "<cmd>"] [--files a,b]`` into task.submit args."""
     text = raw.strip()
@@ -368,31 +421,35 @@ class BuddhiTUIApp(App[None]):
         if not raw:
             return
         try:
-            goal, verify_cmd, target_files = parse_goal_input(raw)
+            method, params = parse_goal_command(raw)
         except ValueError as exc:
             self.warnings.append(str(exc))
             self._refresh_meta()
             return
 
-        self.active_verify_cmd = verify_cmd
-        self._set_verification_status("RUNNING")
-        self._refresh_meta()
+        if method == "task.submit":
+            self.active_verify_cmd = str(params.get("verify_cmd", "pytest"))
+            params["session_id"] = self.client.session_id
+            self._set_verification_status("RUNNING")
+            self._refresh_meta()
+
         try:
-            result = await self.client.request(
-                "task.submit",
-                {
-                    "goal": goal,
-                    "verify_cmd": verify_cmd,
-                    "target_files": target_files,
-                    "parent_source": "tui",
-                    "session_id": self.client.session_id,
-                    "wait": False,
-                },
-            )
-            if isinstance(result, dict) and isinstance(result.get("task_id"), str):
-                self.active_task_id = result["task_id"]
-                self._refresh_meta()
+            result = await self.client.request(method, params)
+            if method == "task.submit":
+                if isinstance(result, dict) and isinstance(result.get("task_id"), str):
+                    self.active_task_id = result["task_id"]
+            elif method == "goal.pause":
+                self._set_verification_status("PAUSED")
+            elif method == "goal.resume" or method == "goal.reopen":
+                self._set_verification_status("RUNNING")
+            elif method == "goal.clear":
+                self.active_task_id = None
+                self._set_verification_status("CLEARED")
+            elif method in ("goal.status", "goal.checks"):
+                self.warnings.append(f"{method}: {result}")
+            self._refresh_meta()
         except Exception as exc:  # noqa: BLE001
-            self.warnings.append(f"Submit failed: {exc}")
-            self._set_verification_status("FAILED")
+            self.warnings.append(f"{method} failed: {exc}")
+            if method == "task.submit":
+                self._set_verification_status("FAILED")
             self._refresh_meta()

@@ -7,7 +7,7 @@
 - **Static gate (verify-a11y.py)**: PASS (0 error(s), 1 warning(s)) — run on: 2026-12-21
 
 ## 1. Scope
-Phase 4 Angular 22 client (`web-ui/src/`): `ShellComponent`, `DashboardComponent`, `ExplorerComponent`, and `TaskTraceComponent`.
+Phase 4 Angular 22 client (`web-ui/src/`): `ShellComponent`, `DashboardComponent`, `ExplorerComponent`, `TaskTraceComponent`, and `angular.lk` UI primitives under `web-ui/src/app/components/ui/`.
 
 ## 2. Contrast Verification
 Verified in repository root [DESIGN.md](../DESIGN.md) and [A11Y-DECISIONS.md](A11Y-DECISIONS.md):
@@ -25,3 +25,4 @@ Verified in repository root [DESIGN.md](../DESIGN.md) and [A11Y-DECISIONS.md](A1
 - `guide-tables` — Semantic `<table>` with `<caption>` and `<th scope="col">` in Explorer and Task Trace.
 - `guide-loading-skeleton` — `aria-busy="true"` container and `aria-hidden="true"` shapes.
 - `guide-toasts-notifications` — Standing `role="status"` live region and `role="alert"` disconnected banner.
+- `guide-modals` — Mobile sidebar drawer in `sidebar.ts` uses `role="dialog"`, `aria-modal="true"`, Escape close, and backdrop dismiss.

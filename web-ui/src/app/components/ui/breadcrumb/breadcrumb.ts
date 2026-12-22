@@ -74,9 +74,7 @@ export class LkBreadcrumbLink {
 })
 export class LkBreadcrumbPage {
   readonly class = input<string>('');
-  protected readonly hostClasses = computed(() =>
-    cn('text-foreground font-medium', this.class()),
-  );
+  protected readonly hostClasses = computed(() => cn('text-foreground font-medium', this.class()));
 }
 
 @Component({

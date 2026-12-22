@@ -19,8 +19,8 @@ export function parseUnifiedDiff(diff: string): SideBySideDiffRow[] {
 
   let oldNo = 0;
   let newNo = 0;
-  let pendingRemoved: Array<{ line: string; text: string }> = [];
-  let pendingAdded: Array<{ line: string; text: string }> = [];
+  let pendingRemoved: { line: string; text: string }[] = [];
+  let pendingAdded: { line: string; text: string }[] = [];
 
   const flushPending = (): void => {
     const count = Math.max(pendingRemoved.length, pendingAdded.length);

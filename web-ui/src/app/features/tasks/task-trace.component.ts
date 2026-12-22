@@ -22,7 +22,15 @@ import { DaemonRpcService } from '../../core/rpc/daemon-rpc.service';
 import type { TaskRun } from '../../core/rpc/rpc.types';
 import { parseUnifiedDiff } from './diff-parser';
 
-const STATUS_OPTIONS = ['all', 'pending', 'running', 'passed', 'escalated'] as const;
+const STATUS_OPTIONS = [
+  'all',
+  'pending',
+  'running',
+  'paused',
+  'passed',
+  'escalated',
+  'cleared',
+] as const;
 
 @Component({
   selector: 'app-task-trace',
@@ -60,17 +68,17 @@ const STATUS_OPTIONS = ['all', 'pending', 'running', 'passed', 'escalated'] as c
       </div>
 
       @if (loading()) {
-        <div
-          aria-busy="true"
-          aria-label="Loading task runs"
-          class="grid gap-4 lg:grid-cols-5"
-        >
-          <div class="flex flex-col gap-2 rounded-lg border border-border bg-card p-4 lg:col-span-2">
+        <div aria-busy="true" aria-label="Loading task runs" class="grid gap-4 lg:grid-cols-5">
+          <div
+            class="flex flex-col gap-2 rounded-lg border border-border bg-card p-4 lg:col-span-2"
+          >
             @for (i of [1, 2, 3, 4]; track i) {
               <lk-skeleton class="h-8 w-full" />
             }
           </div>
-          <div class="flex flex-col gap-3 rounded-lg border border-border bg-card p-5 lg:col-span-3">
+          <div
+            class="flex flex-col gap-3 rounded-lg border border-border bg-card p-5 lg:col-span-3"
+          >
             <lk-skeleton class="h-5 w-48" />
             <lk-skeleton class="h-32 w-full" />
             <lk-skeleton class="h-24 w-full" />
@@ -154,7 +162,10 @@ const STATUS_OPTIONS = ['all', 'pending', 'running', 'passed', 'escalated'] as c
                       <thead>
                         <tr class="border-b border-border bg-muted text-left text-muted-foreground">
                           <th scope="col" class="w-10 px-2 py-1 font-semibold">-</th>
-                          <th scope="col" class="w-1/2 border-r border-border px-2 py-1 font-semibold">
+                          <th
+                            scope="col"
+                            class="w-1/2 border-r border-border px-2 py-1 font-semibold"
+                          >
                             Before
                           </th>
                           <th scope="col" class="w-10 px-2 py-1 font-semibold">+</th>
@@ -165,7 +176,9 @@ const STATUS_OPTIONS = ['all', 'pending', 'running', 'passed', 'escalated'] as c
                         @for (row of diffRows(); track $index) {
                           @if (row.oldKind === 'meta') {
                             <tr class="border-b border-border bg-muted/60 text-muted-foreground">
-                              <td colspan="4" class="px-2 py-1 whitespace-pre">{{ row.oldText }}</td>
+                              <td colspan="4" class="px-2 py-1 whitespace-pre">
+                                {{ row.oldText }}
+                              </td>
                             </tr>
                           } @else {
                             <tr class="border-b border-border/50 last:border-b-0">
@@ -178,7 +191,9 @@ const STATUS_OPTIONS = ['all', 'pending', 'running', 'passed', 'escalated'] as c
                               <td
                                 class="border-r border-border px-2 py-0.5 whitespace-pre"
                                 [class.bg-destructive/10]="row.oldKind === 'removed'"
-                              >{{ row.oldKind === 'removed' ? '-' : '' }}{{ row.oldText }}</td>
+                              >
+                                {{ row.oldKind === 'removed' ? '-' : '' }}{{ row.oldText }}
+                              </td>
                               <td
                                 class="select-none px-2 py-0.5 text-right tabular-nums text-muted-foreground"
                                 [class.bg-accent/60]="row.newKind === 'added'"
@@ -188,7 +203,9 @@ const STATUS_OPTIONS = ['all', 'pending', 'running', 'passed', 'escalated'] as c
                               <td
                                 class="px-2 py-0.5 whitespace-pre"
                                 [class.bg-accent/40]="row.newKind === 'added'"
-                              >{{ row.newKind === 'added' ? '+' : '' }}{{ row.newText }}</td>
+                              >
+                                {{ row.newKind === 'added' ? '+' : '' }}{{ row.newText }}
+                              </td>
                             </tr>
                           }
                         }

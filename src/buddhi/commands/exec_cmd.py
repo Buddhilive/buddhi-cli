@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import subprocess
+import sys
 import uuid
 from pathlib import Path
 from typing import Any
@@ -76,19 +79,76 @@ def exec_cmd(
     json_result: bool = typer.Option(
         False, "--json-result", help="Emit final JSON result object to stdout."
     ),
+    detach: bool = typer.Option(
+        False,
+        "--detach",
+        help="Start the task asynchronously and exit 0 with detached metadata.",
+    ),
+    transcript: str = typer.Option(
+        "normal",
+        "--transcript",
+        help="Human transcript verbosity: summary, normal, or verbose.",
+    ),
     workspace: Path = _DEFAULT_WORKSPACE_OPT,
 ) -> None:
     """Execute a headless ``/goal`` task with machine-readable output and exit codes."""
     ws_root = workspace.resolve()
+    norm_transcript = transcript.strip().lower()
+    if norm_transcript not in ("summary", "normal", "verbose"):
+        typer.echo(
+            f"Error: Invalid --transcript value {transcript!r}; expected summary, normal, or verbose.",
+            err=True,
+        )
+        raise typer.Exit(code=1)
     target_files = [f.strip() for f in files.split(",") if f.strip()]
     session_id = f"sess:{uuid.uuid4().hex[:12]}"
     turn_id = f"turn:{uuid.uuid4().hex[:12]}"
+
+    if detach:
+        cmd = [
+            sys.executable,
+            "-m",
+            "buddhi",
+            "exec",
+            "--goal",
+            goal,
+            "--verify",
+            verify,
+            "--files",
+            files,
+            "--max-attempts",
+            str(max_attempts),
+            "--workspace",
+            str(ws_root),
+            "--json-result",
+        ]
+        spawn_kwargs: dict[str, Any] = {
+            "stdin": subprocess.DEVNULL,
+            "stdout": subprocess.DEVNULL,
+            "stderr": subprocess.DEVNULL,
+            "close_fds": True,
+        }
+        if os.name == "nt":
+            spawn_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+        else:
+            spawn_kwargs["start_new_session"] = True
+        subprocess.Popen(cmd, **spawn_kwargs)
+        _emit_ndjson(
+            {
+                "threadId": session_id,
+                "turnId": turn_id,
+                "status": "running",
+                "detached": True,
+            }
+        )
+        raise typer.Exit(code=0)
+
     adapter = _resolve_adapter()
     model_name = getattr(adapter, "model_name", DEFAULT_MODEL_NAME)
 
     try:
         from buddhi.core.db import CoreDatabase
-        from buddhi.core.embeddings import HashTFIDFEmbeddingProvider
+        from buddhi.core.embeddings import create_embedding_provider
         from buddhi.core.memory_engine import MemoryEngine
         from buddhi.daemon.goal_loop import GoalRunner
     except ImportError as exc:
@@ -113,17 +173,19 @@ def exec_cmd(
     async def _on_event(envelope: dict[str, Any]) -> None:
         if as_json:
             _emit_ndjson(envelope)
-        else:
+        elif norm_transcript != "summary":
             params = envelope.get("params", {})
             line = params.get("log_line") or params.get("message") or ""
             if line:
-                typer.echo(redact_secrets(str(line)), err=True)
+                phase = params.get("phase")
+                prefix = f"[{phase}] " if norm_transcript == "verbose" and phase else ""
+                typer.echo(f"{prefix}{redact_secrets(str(line))}", err=True)
 
     try:
         with CoreDatabase(ws_root, embedding_dim=768) as db:
             from buddhi.core.tool_attention import LazySchemaLoader, ToolVectorStore
 
-            provider = HashTFIDFEmbeddingProvider(dimension=768)
+            provider = create_embedding_provider(dimension=768)
             mem = MemoryEngine(db, provider)
             vector_store = ToolVectorStore(db, provider)
             schema_loader = LazySchemaLoader(db)

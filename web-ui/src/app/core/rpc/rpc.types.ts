@@ -1,9 +1,9 @@
 export type ConnectionState = 'loading' | 'connected' | 'disconnected' | 'error';
 export type ContextPressure = 'normal' | 'warning' | 'flush';
 export type TaskPhase = 'context' | 'reason' | 'tool' | 'verify';
-export type TaskStatus = 'pending' | 'running' | 'passed' | 'escalated';
+export type TaskStatus = 'pending' | 'running' | 'paused' | 'passed' | 'escalated' | 'cleared';
 export type GraphNodeKind =
-  'file' | 'code_symbol' | 'tool' | 'skill' | 'agent' | 'workflow' | 'memory_note';
+  'file' | 'code_symbol' | 'tool' | 'skill' | 'agent' | 'workflow' | 'rule' | 'memory_note';
 
 export interface JsonRpcRequest {
   jsonrpc: '2.0';

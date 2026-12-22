@@ -440,7 +440,7 @@ def buddhi_attention_route(
     top_k: Annotated[int, "Maximum number of compact node summaries to return"] = 5,
     kind: Annotated[
         str | None,
-        "Optional node kind filter: file, code_symbol, tool, skill, agent, workflow",
+        "Optional node kind filter: file, code_symbol, tool, skill, agent, workflow, rule",
     ] = None,
     cwd: Annotated[str | None, "Workspace root override"] = None,
 ) -> str:
@@ -509,6 +509,34 @@ def buddhi_delegate_task(
         verify_cmd=verify_cmd,
         target_files=target_files,
         max_attempts=max_attempts,
+        root_path=_get_workspace_root(cwd),
+    )
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False))
+def buddhi_manage_artifact(
+    kind: Annotated[str, "Artifact kind: 'skill', 'workflow', 'rule', or 'agent'"],
+    action: Annotated[str, "Action: 'add', 'update', 'remove', or 'list'"],
+    name: Annotated[
+        str | None, "Lowercase artifact slug (required for add/update/remove)"
+    ] = None,
+    content: Annotated[
+        str | None, "Full Markdown content (required for add/update)"
+    ] = None,
+    description: Annotated[
+        str | None, "Optional one-sentence description used for frontmatter/indexing"
+    ] = None,
+    cwd: Annotated[str | None, "Workspace root override"] = None,
+) -> str:
+    """Deterministically add, update, remove, or list Antigravity skills, workflows, rules, or agents and sync core.db."""
+    from buddhi.mcp.tools.artifacts import execute_manage_artifact
+
+    return execute_manage_artifact(
+        kind=kind,
+        action=action,
+        name=name,
+        content=content,
+        description=description,
         root_path=_get_workspace_root(cwd),
     )
 
