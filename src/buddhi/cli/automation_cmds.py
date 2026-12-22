@@ -30,11 +30,12 @@ def register_automation_cli(
         ] = None,
         max_attempts: int = typer.Option(10, "--max-attempts", help="Max verification retries"),
     ) -> None:
-        """Create and verify an autonomous /goal loop against the current workspace."""
+        """Create and run an autonomous agent + verification /goal loop."""
         cfg = load_config()
         container = AppContainer(cfg, workspace=Path.cwd(), non_tty=True)
         container.start_sync()
-        try:
+
+        async def _run_loop() -> tuple[dict[str, object], bool]:
             proj = container.repos.upsert_project(str(container.workspace))
             thread = container.repos.create_thread(project_id=proj.id, title=objective[:60])
             engine = GoalEngine(container.repos)
@@ -44,12 +45,36 @@ def register_automation_cli(
                 verify_cmds=list(verify or []),
                 max_attempts=max_attempts,
             )
-            result = asyncio.run(
-                engine.run_verification_pipeline(goal.id, workspace=container.workspace)
-            )
-            typer.echo(json.dumps(result.model_dump(), indent=2))
+            current = goal
+            for attempt in range(1, max(1, max_attempts) + 1):
+                turn_outcome = await container.runner.run_turn(
+                    thread_id=thread.id,
+                    prompt=(
+                        objective
+                        if attempt == 1
+                        else f"Continue working on goal (attempt {attempt}): {objective}"
+                    ),
+                    workspace=container.workspace,
+                    goal_id=goal.id,
+                )
+                current = engine.settle(goal.id)
+                current = await engine.run_verification_pipeline(
+                    goal.id,
+                    workspace=container.workspace,
+                    turn_id=str(turn_outcome.get("turn_id") or "") or None,
+                    progress_marker=str(turn_outcome.get("final_text") or "")[:120],
+                )
+                if current.state in {"passed", "escalated", "paused", "cleared"}:
+                    break
+            return current.model_dump(), current.state == "passed"
+
+        try:
+            payload, passed = asyncio.run(_run_loop())
+            typer.echo(json.dumps(payload, indent=2))
+            if not passed:
+                raise typer.Exit(code=1)
         finally:
-            container.db.close()
+            asyncio.run(container.drain_and_shutdown())
 
     @workflow_app.command("run")
     def workflow_run_cmd(

@@ -13,6 +13,7 @@ from buddhi.agents_loader.hooks import HookTrustGate
 from buddhi.config import BuddhiConfig
 from buddhi.core.approvals import ApprovalService
 from buddhi.core.event_bus import EventBus
+from buddhi.core.goal_engine import GoalEngine, GoalRuntimeContext
 from buddhi.core.tools.mcp_bridge import McpToolBridge
 from buddhi.core.tools.registry import TOOL_SCHEMAS, execute_tool
 from buddhi.runtime.litert_client import LiteRTClient
@@ -20,6 +21,44 @@ from buddhi.runtime.tokenizer import estimate_messages_tokens, is_context_pressu
 from buddhi.storage.repositories import Repositories
 
 MAX_TOOL_ROUNDS = 8
+
+GOAL_TOOL_SCHEMAS: list[dict[str, Any]] = [
+    {
+        "type": "function",
+        "function": {
+            "name": "get_goal",
+            "description": "Read the active /goal state for the current thread.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "update_goal",
+            "description": "Update the active /goal objective.",
+            "parameters": {
+                "type": "object",
+                "properties": {"objective": {"type": "string"}},
+                "required": ["objective"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "propose_goal_checks",
+            "description": "Propose a verification shell command for two-step user confirmation.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "command": {"type": "string"},
+                    "reason": {"type": "string"},
+                },
+                "required": ["command", "reason"],
+            },
+        },
+    },
+]
 
 
 class AgentRunner:
@@ -117,6 +156,15 @@ class AgentRunner:
 
         cancel_event = asyncio.Event()
         self._active_turns[turn.id] = cancel_event
+        goal_engine = GoalEngine(self.repos)
+        active_goal = (
+            self.repos.get_goal(goal_id)
+            if goal_id
+            else self.repos.get_active_goal(thread_id)
+        )
+        goal_ctx = GoalRuntimeContext(goal_engine, thread_id) if active_goal is not None else None
+        turn_tools = [*TOOL_SCHEMAS, *GOAL_TOOL_SCHEMAS] if goal_ctx is not None else TOOL_SCHEMAS
+        user_denied_approval = False
 
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": self.build_system_prompt(workspace)},
@@ -174,7 +222,7 @@ class AgentRunner:
                 result = await self.litert_client.stream_chat(
                     model=chosen_model,
                     messages=messages,
-                    tools=TOOL_SCHEMAS,
+                    tools=turn_tools,
                     on_delta=_emit_delta,
                     cancel_event=cancel_event,
                 )
@@ -210,6 +258,39 @@ class AgentRunner:
                         tool_name=tc.name,
                         call_id=tc.id,
                     )
+                    if goal_ctx is not None and tc.name in {
+                        "get_goal",
+                        "update_goal",
+                        "propose_goal_checks",
+                    }:
+                        if tc.name == "get_goal":
+                            g = goal_ctx.get_goal()
+                            output: Any = g.model_dump() if g else None
+                        elif tc.name == "update_goal":
+                            output = goal_ctx.update_goal(
+                                str(parsed_args.get("objective", ""))
+                            ).model_dump()
+                        else:
+                            output = goal_ctx.propose_goal_checks(
+                                str(parsed_args.get("command", "")),
+                                str(parsed_args.get("reason", "")),
+                            ).model_dump()
+                        output_text = json.dumps(output)
+                        self.repos.append_turn_item(
+                            turn.id,
+                            thread_id,
+                            "tool_result",
+                            output_text,
+                            tool_name=tc.name,
+                            call_id=tc.id,
+                        )
+                        messages.append(
+                            {
+                                "role": "user",
+                                "content": f"Tool {tc.name} output: {output_text[:4000]}",
+                            }
+                        )
+                        continue
                     allowed, reason = await self.approvals.request_approval(
                         thread_id=thread_id,
                         turn_id=turn.id,
@@ -219,6 +300,7 @@ class AgentRunner:
                         workspace=workspace,
                     )
                     if not allowed:
+                        user_denied_approval = True
                         self.repos.append_turn_item(
                             turn.id,
                             thread_id,
@@ -260,6 +342,29 @@ class AgentRunner:
                         {"role": "user", "content": f"Tool {tc.name} output: {output_text[:4000]}"}
                     )
 
+            if active_goal is not None:
+                refreshed = self.repos.get_goal(active_goal.id)
+                if refreshed is not None:
+                    self.repos.update_goal(
+                        refreshed.id, completed_turns=refreshed.completed_turns + 1
+                    )
+                    if (
+                        "blocked" in final_text.lower()
+                        and not goal_engine.can_self_block(
+                            refreshed, user_denied_approval=user_denied_approval
+                        )
+                    ):
+                        await self.event_bus.emit(
+                            "server.warning",
+                            {
+                                "code": "GOAL_PREMATURE_SELF_BLOCK",
+                                "message": (
+                                    "Premature self-block rejected before 3 completed turns."
+                                ),
+                            },
+                            thread_id=thread_id,
+                            turn_id=turn.id,
+                        )
             final_status = "interrupted" if cancel_event.is_set() else "passed"
             stop_reason = "interrupted" if cancel_event.is_set() else "completed"
             self.repos.complete_turn(

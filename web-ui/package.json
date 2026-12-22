@@ -23,6 +23,7 @@
     "@fontsource/geist-mono": "^5.3.1",
     "@fontsource/source-serif-4": "^5.3.2",
     "@lucide/angular": "^1.89.0",
+    "@tauri-apps/api": "^2.13.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "marked": "^18.4.0",

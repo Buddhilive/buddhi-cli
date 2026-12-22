@@ -58,7 +58,7 @@ class TuiRpcBridge:
             self.connected = True
             self._reader_task = asyncio.create_task(self._read_loop())
             if self.last_seq > 0:
-                await self.call("event/replay", {"after_seq": self.last_seq})
+                await self._replay_missed_events()
             return True
         except Exception:
             self.connected = False
@@ -95,6 +95,28 @@ class TuiRpcBridge:
         await self._ws.send(json.dumps(payload))
         return await asyncio.wait_for(fut, timeout=30.0)
 
+    async def _replay_missed_events(self) -> None:
+        try:
+            res = await self.call("event/replay", {"after_seq": self.last_seq})
+            if not isinstance(res, dict):
+                return
+            if res.get("gap_detected") and self.on_event is not None:
+                await self.on_event("replay.gap", {"after_seq": self.last_seq})
+            for ev in res.get("events") or []:
+                if not isinstance(ev, dict):
+                    continue
+                seq = ev.get("seq")
+                if isinstance(seq, int):
+                    self.last_seq = max(self.last_seq, seq)
+                method = ev.get("method")
+                params = dict(ev.get("params") or {})
+                if isinstance(seq, int):
+                    params["seq"] = seq
+                if isinstance(method, str) and self.on_event is not None:
+                    await self.on_event(method, params)
+        except Exception:
+            pass
+
     async def _read_loop(self) -> None:
         assert self._ws is not None
         try:
@@ -114,6 +136,11 @@ class TuiRpcBridge:
                         else:
                             fut.set_result(data.get("result"))
                 elif isinstance(data.get("method"), str):
+                    if data["method"] == "server.ping":
+                        await self._ws.send(
+                            json.dumps({"jsonrpc": "2.0", "method": "client.pong", "params": {}})
+                        )
+                        continue
                     params = data.get("params") or {}
                     seq = params.get("seq")
                     if isinstance(seq, int):

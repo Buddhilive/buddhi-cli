@@ -8,16 +8,16 @@ from typing import Any
 
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.widgets import Footer, Header, Input
+from textual.widgets import Footer, Header, Input, Static
 
 from buddhi.agents_loader.discovery import discover_agents_assets
 from buddhi.config import load_config
 from buddhi.tui.rpc_bridge import TuiRpcBridge
-from buddhi.tui.screens import ApprovalModal, InspectorModal, SessionModal
+from buddhi.tui.screens import ApprovalModal, InspectorModal, MainScreen, SessionModal
 from buddhi.tui.themes import BUDDHI_DARK, BUDDHI_LIGHT
-from buddhi.tui.widgets import ComposerInput, MessageLog, StatusBar
+from buddhi.tui.widgets import ComposerInput, MessageLog, StatusBar, ToolCard
 
-__all__ = ["ApprovalModal", "BuddhiTuiApp"]
+__all__ = ["ApprovalModal", "BuddhiTuiApp", "MainScreen", "ToolCard"]
 
 
 class BuddhiTuiApp(App[None]):
@@ -65,6 +65,7 @@ class BuddhiTuiApp(App[None]):
             theme=self.theme,
         )
         yield MessageLog()
+        yield Static("", id="suggestions-bar")
         yield ComposerInput()
         yield Footer()
 
@@ -97,7 +98,16 @@ class BuddhiTuiApp(App[None]):
             delta = str(params.get("delta") or "")
             if delta:
                 self._stream_chunks.append(delta)
-                log.write(delta)
+                log.append_delta(delta)
+        elif method == "task.stream" and params.get("phase") == "tool":
+            log.append_tool_card(
+                str(params.get("log_line") or "tool"),
+                f"Tokens: {params.get('token_usage', 0)}",
+                status="running",
+            )
+        elif method == "replay.gap":
+            if self.active_thread_id:
+                self._spawn(self._resume_thread(self.active_thread_id))
         elif method == "approval.requested":
             approval_id = str(params.get("approval_id") or "")
             tool_name = str(params.get("tool_name") or "tool")
@@ -234,6 +244,7 @@ class BuddhiTuiApp(App[None]):
                 {"thread_id": thread_id, "prompt": text, "workspace": str(Path.cwd())},
             )
             self.active_turn_id = None
+            log.end_stream()
             final_text = str(res.get("final_text") or "")
             if not self._stream_chunks and final_text:
                 log.append_assistant(final_text)
@@ -257,14 +268,16 @@ class BuddhiTuiApp(App[None]):
                 res = await self.bridge.call(
                     "thread/goal/set", {"thread_id": thread_id, "objective": arg}
                 )
-                log.append_system("Goal", f"Set ({res.get('id')}): {arg}")
+                goal_obj = res.get("goal") if isinstance(res.get("goal"), dict) else res
+                log.append_system("Goal", f"Set ({goal_obj.get('id')}): {arg}")
             elif cmd == "/workflow":
                 if not arg:
                     log.append_system("Workflow (Paper2Code)", "(use: /workflow <paper-title>)")
                     return
                 res = await self.bridge.call("workflow/run", {"title": arg, "dry_run": False})
+                wf_obj = res.get("workflow") if isinstance(res.get("workflow"), dict) else res
                 log.append_system(
-                    "Workflow (Paper2Code)", f"{res.get('id')} -> {res.get('status')}"
+                    "Workflow (Paper2Code)", f"{wf_obj.get('id')} -> {wf_obj.get('status')}"
                 )
             elif cmd == "/schedule":
                 if not arg:
@@ -280,7 +293,10 @@ class BuddhiTuiApp(App[None]):
                         "target_payload": {"prompt": arg},
                     },
                 )
-                log.append_system("Schedule", f"Created automation {res.get('id')}")
+                auto_obj = (
+                    res.get("automation") if isinstance(res.get("automation"), dict) else res
+                )
+                log.append_system("Schedule", f"Created automation {auto_obj.get('id')}")
             elif cmd == "/model":
                 res = await self.bridge.call("model/status")
                 log.append_system(
@@ -291,7 +307,14 @@ class BuddhiTuiApp(App[None]):
         except Exception as exc:
             log.append_system("Error", str(exc))
 
+    def on_input_changed(self, event: Input.Changed) -> None:
+        composer = self.query_one("#composer", ComposerInput)
+        bar = self.query_one("#suggestions-bar", Static)
+        hints = composer.suggestions(Path.cwd())
+        bar.update("Suggestions: " + "  ".join(hints[:6]) if hints else "")
+
     def on_input_submitted(self, event: Input.Submitted) -> None:
+        self.query_one("#suggestions-bar", Static).update("")
         text = event.value.strip()
         if not text:
             return

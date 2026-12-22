@@ -1,7 +1,9 @@
 import { Component, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RpcClientService } from '../../core/rpc/rpc-client.service';
+import type { TurnItemRecord } from '../../core/rpc/rpc.types';
 import { A11yAnnouncerService } from '../../core/state/a11y-announcer.service';
+import { MarkdownRenderService } from '../../core/state/markdown-render.service';
 import { WorkspaceStoreService } from '../../core/state/workspace-store.service';
 import { LkBadgeComponent } from '../../components/ui/badge.component';
 import { LkButtonComponent } from '../../components/ui/button.component';
@@ -31,8 +33,8 @@ interface ChatMessage {
           <lk-button
             variant="outline"
             size="sm"
-            [attr.aria-expanded]="inspectorOpen()"
-            aria-controls="workspace-inspector"
+            [ariaExpanded]="inspectorOpen()"
+            ariaControls="workspace-inspector"
             (click)="inspectorOpen.set(!inspectorOpen())"
           >
             {{ inspectorOpen() ? 'Hide Inspector' : 'Show Inspector' }}
@@ -57,7 +59,11 @@ interface ChatMessage {
                   <div class="text-xs font-semibold text-[var(--primary-text)]">
                     {{ msg.role === 'user' ? 'You' : 'Buddhi' }}
                   </div>
-                  <div class="whitespace-pre-wrap text-sm">{{ msg.text }}</div>
+                  @if (msg.role === 'assistant') {
+                    <div class="prose prose-sm max-w-none text-sm" [innerHTML]="md.renderSafe(msg.text)"></div>
+                  } @else {
+                    <div class="whitespace-pre-wrap text-sm">{{ msg.text }}</div>
+                  }
                 </article>
               }
             }
@@ -105,6 +111,7 @@ interface ChatMessage {
 export class ChatPageComponent {
   protected readonly rpc = inject(RpcClientService);
   protected readonly store = inject(WorkspaceStoreService);
+  protected readonly md = inject(MarkdownRenderService);
   private readonly announcer = inject(A11yAnnouncerService);
 
   protected readonly messages = signal<ChatMessage[]>([]);
@@ -130,6 +137,32 @@ export class ChatPageComponent {
         msgs.map((m) => (m.id === targetId ? { ...m, text: m.text + delta } : m))
       );
     });
+
+    effect(() => {
+      const tid = this.store.activeThreadId();
+      this.rpc.resyncRequired();
+      if (tid && this.rpc.connected() && !this.sending()) {
+        void this.loadThreadMessages(tid);
+      }
+    });
+  }
+
+  private async loadThreadMessages(threadId: string): Promise<void> {
+    try {
+      const res = await this.rpc.call<{ items: TurnItemRecord[] }>('thread/get', {
+        thread_id: threadId,
+      });
+      const loaded: ChatMessage[] = (res.items ?? [])
+        .filter((i) => i.item_type === 'user_message' || i.item_type === 'assistant_message')
+        .map((i) => ({
+          id: i.id,
+          role: i.item_type === 'user_message' ? 'user' : 'assistant',
+          text: i.content_text ?? '',
+        }));
+      this.messages.set(loaded);
+    } catch {
+      // Ignore if thread is not yet persisted
+    }
   }
 
   protected async send(): Promise<void> {

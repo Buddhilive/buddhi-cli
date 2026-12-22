@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -84,6 +85,7 @@ class AppContainer:
         )
         self.event_bus.register_broadcaster(self.ws_hub.broadcast)
         self.shutting_down = False
+        self.request_shutdown: Callable[[], None] | None = None
         self._litert_start_lock = asyncio.Lock()
 
     async def ensure_litert_started(self, *, startup_timeout_s: float = 30.0) -> dict[str, Any]:

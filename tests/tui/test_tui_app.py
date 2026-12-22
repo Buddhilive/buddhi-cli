@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from textual.widgets import RichLog
-
 from buddhi.tui.app import ApprovalModal, BuddhiTuiApp
+from buddhi.tui.widgets import MessageLog
 
 
 async def test_tui_theme_toggle_and_input() -> None:
@@ -18,8 +17,15 @@ async def test_tui_theme_toggle_and_input() -> None:
 
         await pilot.click("#composer")
         await pilot.press(*"hello", "enter")
-        log = app.query_one("#message-log", RichLog)
-        assert len(log.lines) >= 2
+        log = app.query_one("#message-log", MessageLog)
+        assert len(log.children) >= 2
+
+        # Incremental Markdown streaming appends into one active widget
+        before = len(log.children)
+        log.append_delta("Part 1 ")
+        log.append_delta("Part 2")
+        assert len(log.children) == before + 1
+        log.end_stream()
 
 
 async def test_approval_modal_keyboard_decision() -> None:

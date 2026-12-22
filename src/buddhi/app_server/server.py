@@ -145,9 +145,11 @@ def create_app(container: AppContainer) -> FastAPI:
 
         await ws.accept(subprotocol=selected)
         writer_task = asyncio.create_task(container.ws_hub.writer_loop(conn))
+        heartbeat_task = asyncio.create_task(container.ws_hub.heartbeat_loop(conn))
         try:
             while not conn.closed:
                 message = await ws.receive()
+                container.ws_hub.mark_activity(conn)
                 if message.get("type") == "websocket.disconnect":
                     break
                 if message.get("bytes") is not None:
@@ -157,7 +159,10 @@ def create_app(container: AppContainer) -> FastAPI:
                 if not raw_text:
                     continue
                 try:
-                    rpc_req = RpcRequest.model_validate_json(raw_text)
+                    parsed = json.loads(raw_text)
+                    if isinstance(parsed, dict) and parsed.get("method") == "client.pong":
+                        continue
+                    rpc_req = RpcRequest.model_validate(parsed)
                 except Exception as exc:
                     err = RpcResponse(
                         id=None, error=RpcErrorBody(code=PARSE_ERROR, message=str(exc))
@@ -171,6 +176,7 @@ def create_app(container: AppContainer) -> FastAPI:
         finally:
             await container.ws_hub.disconnect(conn)
             writer_task.cancel()
+            heartbeat_task.cancel()
 
     web_dir = resolve_web_static_dir()
     if web_dir is not None:

@@ -1,4 +1,5 @@
 import { Component, OnInit, inject } from '@angular/core';
+import { TicketAuthService } from '../../core/auth/ticket-auth.service';
 import { RpcClientService } from '../../core/rpc/rpc-client.service';
 import { WorkspaceStoreService } from '../../core/state/workspace-store.service';
 import { LkBadgeComponent } from '../../components/ui/badge.component';
@@ -15,13 +16,30 @@ import { LkCardComponent } from '../../components/ui/card.component';
           <h1 class="text-xl font-semibold tracking-tight">System Info</h1>
           <p class="text-xs text-[var(--muted-foreground)]">Daemon health, LiteRT-LM binary status, and sidecar diagnostics</p>
         </div>
-        <lk-button variant="outline" size="sm" (click)="store.refreshSystemInfo()">Refresh</lk-button>
+        <lk-button variant="outline" size="sm" (click)="refreshAll()">Refresh</lk-button>
       </header>
 
       @if (rpc.draining()) {
         <div role="alert" class="rounded-lg border border-[var(--destructive)] bg-[var(--card)] p-3 text-sm">
           Daemon is draining. Wait for active operations to complete before restarting.
         </div>
+      }
+
+      @if (auth.sidecarStatus(); as sidecar) {
+        <lk-card heading="Desktop Sidecar">
+          <div class="flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div class="flex items-center gap-2">
+              <lk-badge [tone]="sidecar.state === 'ready' ? 'accent' : sidecar.state === 'crashed' ? 'danger' : 'neutral'">
+                {{ sidecar.state }}
+              </lk-badge>
+              <span class="font-mono">{{ sidecar.daemon_url }}</span>
+              @if (sidecar.last_error) {
+                <span class="text-[var(--destructive)]">{{ sidecar.last_error }}</span>
+              }
+            </div>
+            <lk-button variant="primary" size="sm" (click)="restartSidecar()">Restart Sidecar</lk-button>
+          </div>
+        </lk-card>
       }
 
       <lk-card heading="Daemon & Runtime">
@@ -45,10 +63,23 @@ import { LkCardComponent } from '../../components/ui/card.component';
   `,
 })
 export class SystemInfoPageComponent implements OnInit {
+  protected readonly auth = inject(TicketAuthService);
   protected readonly store = inject(WorkspaceStoreService);
   protected readonly rpc = inject(RpcClientService);
 
   ngOnInit(): void {
-    void this.store.refreshSystemInfo();
+    void this.refreshAll();
+  }
+
+  protected async refreshAll(): Promise<void> {
+    await Promise.all([
+      this.store.refreshSystemInfo(),
+      this.auth.refreshSidecarStatus(),
+    ]);
+  }
+
+  protected async restartSidecar(): Promise<void> {
+    await this.auth.restartSidecar();
+    await this.refreshAll();
   }
 }

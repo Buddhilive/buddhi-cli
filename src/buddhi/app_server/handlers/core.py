@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,7 @@ from buddhi import __version__
 from buddhi.agents_loader.discovery import discover_agents_assets
 from buddhi.agents_loader.hooks import compute_hook_bundle_digest
 from buddhi.app_server.protocol import INVALID_PARAMS, RpcError
+from buddhi.core.approvals import args_digest
 from buddhi.core.container import AppContainer
 from buddhi.core.tools.filesystem import tool_read_file
 from buddhi.core.tools.git import tool_git_diff, tool_git_status
@@ -30,6 +32,9 @@ def register_core_handlers(container: AppContainer) -> None:
 
     async def shutdown(params: dict[str, Any]) -> dict[str, Any]:
         d.set_draining(True)
+        if container.request_shutdown is not None:
+            loop = asyncio.get_running_loop()
+            loop.call_later(0.05, container.request_shutdown)
         return {"status": "draining"}
 
     async def daemon_health(params: dict[str, Any]) -> dict[str, Any]:
@@ -116,7 +121,9 @@ def register_core_handlers(container: AppContainer) -> None:
     async def approval_list(params: dict[str, Any]) -> dict[str, Any]:
         pending_only = bool(params.get("pending_only", False))
         items = container.repos.list_approvals(pending_only=pending_only)
-        return {"approvals": [a.model_dump() for a in items]}
+        return {
+            "approvals": [{**a.model_dump(), "args_hash": args_digest(a.args)} for a in items]
+        }
 
     async def approval_respond(params: dict[str, Any]) -> dict[str, Any]:
         return await container.approvals.respond(
@@ -143,6 +150,36 @@ def register_core_handlers(container: AppContainer) -> None:
     async def model_restart(params: dict[str, Any]) -> dict[str, Any]:
         container.litert_manager.stop()
         return container.litert_manager.start(startup_timeout_s=30.0)
+
+    async def model_pull(params: dict[str, Any]) -> dict[str, Any]:
+        repo = str(params["repo"])
+        filename = str(params["filename"])
+        res = await asyncio.to_thread(
+            container.litert_manager.run_cli,
+            "import",
+            f"--from-huggingface-repo={repo}",
+            filename,
+            timeout_s=600.0,
+        )
+        return {"returncode": res.returncode, "stdout": res.stdout, "stderr": res.stderr}
+
+    async def model_describe(params: dict[str, Any]) -> dict[str, Any]:
+        name = str(params["name"])
+        res = await asyncio.to_thread(container.litert_manager.run_cli, "describe", name)
+        return {"returncode": res.returncode, "stdout": res.stdout, "stderr": res.stderr}
+
+    async def model_delete(params: dict[str, Any]) -> dict[str, Any]:
+        name = str(params["name"])
+        res = await asyncio.to_thread(container.litert_manager.run_cli, "delete", name)
+        return {"returncode": res.returncode, "stdout": res.stdout, "stderr": res.stderr}
+
+    async def model_use(params: dict[str, Any]) -> dict[str, Any]:
+        model_file = str(params["model"])
+        container.config = container.config.model_copy(update={"default_model_file": model_file})
+        await container.event_bus.emit(
+            "settings.changed", {"area": "model", "default_model_file": model_file}
+        )
+        return {"default_model": model_file}
 
     # .agents/ extensions
     async def skill_list(params: dict[str, Any]) -> dict[str, Any]:
@@ -190,6 +227,23 @@ def register_core_handlers(container: AppContainer) -> None:
         }
 
     async def settings_get(params: dict[str, Any]) -> dict[str, Any]:
+        return container.config.model_dump()
+
+    async def settings_update(params: dict[str, Any]) -> dict[str, Any]:
+        allowed_keys = {
+            "theme",
+            "litert_backend",
+            "litert_speculative_decoding",
+            "default_model_file",
+            "default_model_repo",
+            "context_budget",
+        }
+        updates = {k: v for k, v in params.items() if k in allowed_keys}
+        if updates:
+            container.config = container.config.model_copy(update=updates)
+            await container.event_bus.emit(
+                "settings.changed", {"area": "config", "updates": updates}
+            )
         return container.config.model_dump()
 
     # Workspace tools
@@ -242,12 +296,17 @@ def register_core_handlers(container: AppContainer) -> None:
         ("model/list", model_list),
         ("model/status", model_status),
         ("model/restart", model_restart),
+        ("model/pull", model_pull),
+        ("model/describe", model_describe),
+        ("model/delete", model_delete),
+        ("model/use", model_use),
         ("skill/list", skill_list),
         ("rule/list", rule_list),
         ("hook/list", hook_list),
         ("hook/trust", hook_trust),
         ("mcp/list", mcp_list),
         ("settings/get", settings_get),
+        ("settings/update", settings_update),
         ("file/read", file_read),
         ("git/status", git_status),
         ("file/diff", git_diff),

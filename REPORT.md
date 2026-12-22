@@ -20,10 +20,10 @@
 
 - **Fixed**: `dialog.component.ts` close button `aria-label` updated to `"Close dialog (Esc)"` to satisfy WCAG 2.5.3 Label in Name.
 - **Fixed**: `chat-page.component.ts` now calls `announcer.announce('Daemon is not connected.')` on offline fallback.
-- **Open (minor / future polish)**:
-  - Add `aria-expanded` / `aria-controls` on the inspector toggle button in `chat-page.component.ts`.
-  - Forward `(click)` from the inner `<button>` inside `LkButtonComponent` instead of relying on host click listeners.
-  - Link `LkDialogComponent` heading via `aria-labelledby` rather than duplicating `aria-label`.
+- **Fixed (Parity Pass)**:
+  - Wired `ariaExpanded` / `ariaControls` directly onto the native `<button>` inside `LkButtonComponent` and updated `chat-page.component.ts` inspector toggle.
+  - Linked `LkDialogComponent` heading via `aria-labelledby`, enabled `@angular/cdk/a11y` `CdkTrapFocus`, and restored trigger focus on close.
+  - Added `LkSidebarProvider`/`LkSidebar`/`LkSidebarInset`, persistent `LkToaster`, and focus-on-nav `BuddhiTitleStrategy`.
 
 ## Manual Keyboard & Screen-Reader Checklist (Pre-Release Human Sign-Off)
 

@@ -200,11 +200,11 @@ class ApprovalService:
         pending = self._pending.get(approval_id)
         if pending is not None:
             _, expected_turn_id, expected_call_id, expected_hash = pending
-            if turn_id is not None and turn_id != expected_turn_id:
+            if expected_turn_id is not None and turn_id != expected_turn_id:
                 raise ValueError("Approval binding mismatch: turn_id does not match.")
-            if call_id is not None and call_id != expected_call_id:
+            if expected_call_id is not None and call_id != expected_call_id:
                 raise ValueError("Approval binding mismatch: call_id does not match.")
-            if args_hash is not None and args_hash != expected_hash:
+            if args_hash != expected_hash:
                 raise ValueError("Approval binding mismatch: args_hash does not match.")
 
         record = self.repos.resolve_approval(

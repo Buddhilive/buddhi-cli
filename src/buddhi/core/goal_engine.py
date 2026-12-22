@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -217,6 +218,32 @@ class GoalEngine:
             return True
         return goal.completed_turns >= MIN_TURNS_BEFORE_SELF_BLOCK
 
+    def settle(self, goal_id: str, *, active_subagents: int = 0) -> GoalRecord:
+        """Prepare a goal for verification; hold completion claims while subagents run (cap 3)."""
+        goal = self.repos.get_goal(goal_id)
+        if goal is None:
+            raise KeyError(f"Goal not found: {goal_id}")
+        if active_subagents > 0:
+            held = goal.held_claim_count + 1
+            if held >= MAX_HELD_CLAIMS:
+                updated = self.repos.update_goal(
+                    goal_id,
+                    state="escalated",
+                    held_claim_count=held,
+                    escalation_reason="held_claim_cap",
+                )
+            else:
+                updated = self.repos.update_goal(
+                    goal_id,
+                    state="running",
+                    held_claim_count=held,
+                )
+            assert updated is not None
+            return updated
+        updated = self.repos.update_goal(goal_id, state="verify", held_claim_count=0)
+        assert updated is not None
+        return updated
+
     async def run_verification_pipeline(
         self,
         goal_id: str,
@@ -224,18 +251,21 @@ class GoalEngine:
         workspace: Path,
         turn_id: str | None = None,
         timeout_s: float = 60.0,
+        progress_marker: str | None = None,
+        reviewer: Callable[[GoalRecord, dict[str, Any]], Awaitable[GoalVerdictInput]] | None = None,
     ) -> GoalRecord:
-        """Tiered verification: rule checks -> verify_cmds -> fail-closed escalation."""
+        """Tiered verification: rule checks -> verify_cmds -> optional reviewer -> fail-closed."""
         goal = self.repos.get_goal(goal_id)
         if goal is None:
             raise KeyError(f"Goal not found: {goal_id}")
-        if not goal.verify_cmds:
+        if not goal.verify_cmds and reviewer is None:
             return self.apply_verdict(
                 goal_id,
                 GoalVerdictInput(
                     objective_version=goal.objective_version,
                     stage="rule",
                     confirmed=True,
+                    progress_marker=progress_marker,
                     justification="No verification commands configured; rule check passed.",
                 ),
                 turn_id=turn_id,
@@ -272,7 +302,7 @@ class GoalEngine:
             exit_code = int(res.get("exit_code", 1))
             if exit_code != 0:
                 stderr = str(res.get("stderr", "") or res.get("stdout", ""))[:500]
-                marker = f"{cmd}:exit={exit_code}:{stderr[:80]}"
+                marker = progress_marker or f"{cmd}:exit={exit_code}:{stderr[:80]}"
                 return self.apply_verdict(
                     goal_id,
                     GoalVerdictInput(
@@ -286,12 +316,31 @@ class GoalEngine:
                     turn_id=turn_id,
                 )
 
+        if reviewer is not None:
+            fresh_goal = self.repos.get_goal(goal_id) or goal
+            try:
+                review_verdict = await reviewer(fresh_goal, {"commands": goal.verify_cmds})
+            except Exception as exc:
+                return self.apply_verdict(
+                    goal_id,
+                    GoalVerdictInput(
+                        objective_version=fresh_goal.objective_version,
+                        stage="reviewer",
+                        confirmed=False,
+                        verifier_unavailable=True,
+                        justification=f"Reviewer failed closed: {exc}",
+                    ),
+                    turn_id=turn_id,
+                )
+            return self.apply_verdict(goal_id, review_verdict, turn_id=turn_id)
+
         return self.apply_verdict(
             goal_id,
             GoalVerdictInput(
                 objective_version=goal.objective_version,
                 stage="command",
                 confirmed=True,
+                progress_marker=progress_marker,
                 justification="All verification commands exited 0.",
                 evidence={"commands": goal.verify_cmds},
             ),

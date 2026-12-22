@@ -37,6 +37,9 @@ automation_app = typer.Typer(help="Manage scheduled automations.")
 schedule_app = typer.Typer(help="Manage recurring task schedules.")
 skill_app = typer.Typer(help="Inspect discovered .agents/ skills.")
 mcp_app = typer.Typer(help="Inspect local stdio MCP servers.")
+approval_app = typer.Typer(help="List and respond to pending tool approvals.")
+plugin_app = typer.Typer(help="Inspect and toggle discovered .agents/ plugins.")
+session_app = typer.Typer(help="List, inspect, or delete local conversation sessions.")
 
 app.add_typer(model_app, name="model")
 app.add_typer(hooks_app, name="hooks")
@@ -46,6 +49,9 @@ app.add_typer(automation_app, name="automation")
 app.add_typer(schedule_app, name="schedule")
 app.add_typer(skill_app, name="skill")
 app.add_typer(mcp_app, name="mcp")
+app.add_typer(approval_app, name="approval")
+app.add_typer(plugin_app, name="plugin")
+app.add_typer(session_app, name="session")
 register_automation_cli(app, workflow_app, automation_app, schedule_app)
 
 
@@ -124,7 +130,15 @@ def serve_cmd(
         cfg = cfg.model_copy(update={"daemon_port": port})
     container = AppContainer(cfg, workspace=Path.cwd())
     fastapi_app = create_app(container)
-    uvicorn.run(fastapi_app, host=cfg.daemon_host, port=cfg.daemon_port, log_level="info")
+    server = uvicorn.Server(
+        uvicorn.Config(fastapi_app, host=cfg.daemon_host, port=cfg.daemon_port, log_level="info")
+    )
+
+    def _trigger_shutdown() -> None:
+        server.should_exit = True
+
+    container.request_shutdown = _trigger_shutdown
+    server.run()
 
 
 @app.command("web")
@@ -194,6 +208,11 @@ def exec_cmd(
     as_json: bool = typer.Option(False, "--json", help="Emit NDJSON events to stdout"),
     json_result: bool = typer.Option(False, "--json-result", help="Emit final JSON result object"),
     detach: bool = typer.Option(False, "--detach", help="Return detached job descriptor"),
+    transcript: str = typer.Option(
+        "normal",
+        "--transcript",
+        help="Human transcript verbosity: summary|normal|verbose",
+    ),
 ) -> None:
     """Execute a headless coding task against the local LiteRT-LM runtime."""
     code = asyncio.run(
@@ -204,6 +223,7 @@ def exec_cmd(
             as_json=as_json,
             json_result=json_result,
             detach=detach,
+            transcript=transcript,
         )
     )
     raise typer.Exit(code=code)
@@ -266,6 +286,41 @@ def model_pull_cmd(
     res = mgr.run_cli("import", f"--from-huggingface-repo={repo}", filename, timeout_s=600.0)
     typer.echo(res.stdout or res.stderr)
     raise typer.Exit(code=res.returncode)
+
+
+@model_app.command("describe")
+def model_describe_cmd(name: str = typer.Argument(..., help="Model name")) -> None:
+    mgr = LiteRTManager(load_config())
+    res = mgr.run_cli("describe", name)
+    typer.echo(res.stdout or res.stderr)
+    raise typer.Exit(code=res.returncode)
+
+
+@model_app.command("delete")
+def model_delete_cmd(name: str = typer.Argument(..., help="Model name")) -> None:
+    mgr = LiteRTManager(load_config())
+    res = mgr.run_cli("delete", name)
+    typer.echo(res.stdout or res.stderr)
+    raise typer.Exit(code=res.returncode)
+
+
+@model_app.command("use")
+def model_use_cmd(model_file: str = typer.Argument(..., help=".litertlm filename")) -> None:
+    cfg = load_config()
+    cfg.ensure_dirs()
+    updated = cfg.model_copy(update={"default_model_file": model_file})
+    if cfg.config_path.exists():
+        text = cfg.config_path.read_text(encoding="utf-8")
+        lines = [
+            f'default_model_file = "{model_file}"'
+            if line.strip().startswith("default_model_file")
+            else line
+            for line in text.splitlines()
+        ]
+        cfg.config_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    else:
+        write_default_config(updated)
+    typer.echo(json.dumps({"default_model_file": model_file}, indent=2))
 
 
 @hooks_app.command("status")
@@ -332,13 +387,31 @@ def mcp_list_cmd() -> None:
 
 
 @service_app.command("install")
-def service_install_cmd() -> None:
+def service_install_cmd(
+    manifest_only: bool = typer.Option(
+        False, "--manifest-only", help="Write service manifest without registering with OS"
+    ),
+) -> None:
     from buddhi.service.installers import get_service_manager
 
     cfg = load_config()
     mgr = get_service_manager(cfg)
-    path = mgr.install()
+    path = mgr.install(register=not manifest_only)
     typer.echo(f"Installed user service manifest at {path}")
+
+
+@service_app.command("start")
+def service_start_cmd() -> None:
+    from buddhi.service.installers import get_service_manager
+
+    typer.echo(json.dumps(get_service_manager(load_config()).start(), indent=2))
+
+
+@service_app.command("stop")
+def service_stop_cmd() -> None:
+    from buddhi.service.installers import get_service_manager
+
+    typer.echo(json.dumps(get_service_manager(load_config()).stop(), indent=2))
 
 
 @service_app.command("status")
@@ -354,6 +427,100 @@ def service_uninstall_cmd() -> None:
 
     removed = get_service_manager(load_config()).uninstall()
     typer.echo(json.dumps({"uninstalled": removed}, indent=2))
+
+
+@approval_app.command("list")
+def approval_list_cmd(
+    pending_only: bool = typer.Option(False, "--pending", help="Show pending approvals only"),
+) -> None:
+    cfg = load_config()
+    db = DatabaseManager(cfg.db_path)
+    db.initialize()
+    try:
+        items = Repositories(db).list_approvals(pending_only=pending_only)
+        typer.echo(json.dumps([a.model_dump() for a in items], indent=2))
+    finally:
+        db.close()
+
+
+@approval_app.command("respond")
+def approval_respond_cmd(
+    approval_id: str = typer.Argument(..., help="Approval ID"),
+    decision: str = typer.Argument(..., help="approved_once | approved_session | denied"),
+    reason: str = typer.Option("", "--reason", help="Optional decision note"),
+) -> None:
+    cfg = load_config()
+    db = DatabaseManager(cfg.db_path)
+    db.initialize()
+    try:
+        if decision not in {"approved_once", "approved_session", "denied"}:
+            typer.echo(f"Invalid decision: {decision}", err=True)
+            raise typer.Exit(code=EXIT_ERROR)
+        rec = Repositories(db).resolve_approval(
+            approval_id, status=decision, decided_by="cli", reason=reason or None
+        )
+        if rec is None:
+            typer.echo(f"Approval not found: {approval_id}", err=True)
+            raise typer.Exit(code=EXIT_ERROR)
+        typer.echo(json.dumps(rec.model_dump(), indent=2))
+    finally:
+        db.close()
+
+
+@plugin_app.command("list")
+def plugin_list_cmd() -> None:
+    assets = discover_agents_assets(Path.cwd())
+    plugins = [
+        {"name": a.name, "scope": a.scope, "path": str(a.path), "kind": "agent"}
+        for a in assets.agents
+    ]
+    typer.echo(json.dumps({"plugins": plugins}, indent=2))
+
+
+@session_app.command("list")
+def session_list_cmd(limit: int = typer.Option(20, "--limit")) -> None:
+    cfg = load_config()
+    db = DatabaseManager(cfg.db_path)
+    db.initialize()
+    try:
+        threads = Repositories(db).list_threads(limit=limit)
+        typer.echo(json.dumps([t.model_dump() for t in threads], indent=2))
+    finally:
+        db.close()
+
+
+@session_app.command("show")
+def session_show_cmd(thread_id: str = typer.Argument(..., help="Thread/session ID")) -> None:
+    cfg = load_config()
+    db = DatabaseManager(cfg.db_path)
+    db.initialize()
+    try:
+        repos = Repositories(db)
+        thread = repos.get_thread(thread_id)
+        if thread is None:
+            typer.echo(f"Session not found: {thread_id}", err=True)
+            raise typer.Exit(code=EXIT_ERROR)
+        items = repos.list_turn_items(thread_id)
+        typer.echo(
+            json.dumps(
+                {"thread": thread.model_dump(), "items": [i.model_dump() for i in items]},
+                indent=2,
+            )
+        )
+    finally:
+        db.close()
+
+
+@session_app.command("delete")
+def session_delete_cmd(thread_id: str = typer.Argument(..., help="Thread/session ID")) -> None:
+    cfg = load_config()
+    db = DatabaseManager(cfg.db_path)
+    db.initialize()
+    try:
+        deleted = Repositories(db).delete_thread(thread_id)
+        typer.echo(json.dumps({"thread_id": thread_id, "deleted": deleted}, indent=2))
+    finally:
+        db.close()
 
 
 def main() -> None:

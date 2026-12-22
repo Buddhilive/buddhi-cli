@@ -171,6 +171,21 @@ def write_default_config(config: BuddhiConfig | None = None) -> Path:
 def _set_private_permissions(path: Path) -> None:
     if os.name == "posix":
         os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
+    elif os.name == "nt":
+        import getpass
+        import subprocess
+
+        user = os.environ.get("USERNAME") or getpass.getuser()
+        if user:
+            try:
+                subprocess.run(
+                    ["icacls", str(path), "/inheritance:r", "/grant:r", f"{user}:(R,W)"],
+                    capture_output=True,
+                    check=False,
+                    timeout=5.0,
+                )
+            except OSError:
+                pass
 
 
 def write_daemon_state(path: Path, payload: dict[str, Any]) -> None:

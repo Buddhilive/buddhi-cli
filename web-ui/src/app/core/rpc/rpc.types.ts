@@ -41,12 +41,29 @@ export interface TurnItemRecord {
 export interface ApprovalRecord {
   id: string;
   thread_id: string;
+  turn_id?: string | null;
+  call_id?: string | null;
   tool_name: string;
   risk_level: string;
   args_summary: string;
+  args_hash?: string | null;
   status: string;
   decision_reason?: string | null;
   created_at: string;
+}
+
+export interface ModelEntry {
+  name: string;
+  size?: string;
+  backend?: string;
+  raw?: string;
+}
+
+export interface SidecarStatus {
+  state: 'stopped' | 'starting' | 'ready' | 'stopping' | 'crashed';
+  generation: number;
+  daemon_url: string;
+  last_error?: string | null;
 }
 
 export interface GoalRecord {

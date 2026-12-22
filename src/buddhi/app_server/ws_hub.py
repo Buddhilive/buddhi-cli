@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -12,12 +13,14 @@ from fastapi import WebSocket
 from buddhi.app_server.protocol import RpcNotification
 
 
-@dataclass
+@dataclass(eq=False)
 class ClientConnection:
     ws: WebSocket
     outbox: asyncio.Queue[tuple[str, int]] = field(default_factory=asyncio.Queue)
     queued_bytes: int = 0
     closed: bool = False
+    pong_event: asyncio.Event = field(default_factory=asyncio.Event)
+    last_activity: float = field(default_factory=time.monotonic)
 
 
 class WebSocketHub:
@@ -30,11 +33,13 @@ class WebSocketHub:
         outbox_max_frames: int = 1024,
         outbox_max_bytes: int = 8 * 1024 * 1024,
         heartbeat_interval_s: float = 30.0,
+        heartbeat_timeout_s: float = 2.0,
     ) -> None:
         self.max_clients = max_clients
         self.outbox_max_frames = outbox_max_frames
         self.outbox_max_bytes = outbox_max_bytes
         self.heartbeat_interval_s = heartbeat_interval_s
+        self.heartbeat_timeout_s = heartbeat_timeout_s
         self._clients: set[ClientConnection] = set()
         self._lock = asyncio.Lock()
 
@@ -50,6 +55,10 @@ class WebSocketHub:
         conn.closed = True
         async with self._lock:
             self._clients.discard(conn)
+
+    def mark_activity(self, conn: ClientConnection) -> None:
+        conn.last_activity = time.monotonic()
+        conn.pong_event.set()
 
     async def enqueue(self, conn: ClientConnection, payload_text: str) -> bool:
         """Queue a JSON text frame; close with 1013 if outbox bounds are exceeded."""
@@ -84,6 +93,32 @@ class WebSocketHub:
             try:
                 await conn.ws.send_text(text)
             except Exception:
+                await self.disconnect(conn)
+                return
+
+    async def heartbeat_loop(self, conn: ClientConnection) -> None:
+        """Send periodic ping frames and close unresponsive sockets after heartbeat_timeout_s."""
+        if self.heartbeat_interval_s <= 0:
+            return
+        while not conn.closed:
+            await asyncio.sleep(self.heartbeat_interval_s)
+            if conn.closed:
+                return
+            conn.pong_event.clear()
+            ping = json.dumps(
+                RpcNotification(method="server.ping", params={"ts": time.time()}).to_wire()
+            )
+            queued = await self.enqueue(conn, ping)
+            if not queued:
+                return
+            try:
+                await asyncio.wait_for(conn.pong_event.wait(), timeout=self.heartbeat_timeout_s)
+            except TimeoutError:
+                conn.closed = True
+                try:
+                    await conn.ws.close(code=1001, reason="Heartbeat timeout")
+                except Exception:
+                    pass
                 await self.disconnect(conn)
                 return
 
