@@ -1,4 +1,4 @@
-"""Textual TUI application mirroring `buddhi-ai` light/dark theme tokens."""
+"""Textual interactive TUI application for Buddhi CLI (`buddhi tui`)."""
 
 from __future__ import annotations
 
@@ -8,35 +8,50 @@ from typing import Any
 
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.widgets import Footer, Header, Input, Static
+from textual.containers import Vertical
+from textual.timer import Timer
+from textual.widgets import Static
 
-from buddhi.agents_loader.discovery import discover_agents_assets
 from buddhi.config import load_config
+from buddhi.tui.commands import (
+    SlashCommand,
+    build_command_registry,
+    filter_commands,
+)
+from buddhi.tui.controller import TuiController
+from buddhi.tui.events import normalize_rpc_event
 from buddhi.tui.rpc_bridge import TuiRpcBridge
-from buddhi.tui.screens import ApprovalModal, InspectorModal, MainScreen, SessionModal
+from buddhi.tui.screens.approval_modal import ApprovalModal
+from buddhi.tui.screens.inspector_modal import InspectorModal
+from buddhi.tui.screens.main_screen import KEY_HINTS
+from buddhi.tui.screens.session_modal import SessionModal
 from buddhi.tui.themes import BUDDHI_DARK, BUDDHI_LIGHT
-from buddhi.tui.widgets import ComposerInput, MessageLog, StatusBar, ToolCard
+from buddhi.tui.widgets import (
+    ComposerInput,
+    MessageLog,
+    StatusBar,
+)
+from buddhi.tui.widgets.approval_view import ApprovalView
+from buddhi.tui.widgets.palette import CommandPalette
+from buddhi.tui.widgets.picker import PickerItem, PickerModal
 
-__all__ = ["ApprovalModal", "BuddhiTuiApp", "MainScreen", "ToolCard"]
+__all__ = ["ApprovalModal", "BuddhiTuiApp"]
 
 
 class BuddhiTuiApp(App[None]):
-    """Full-screen Textual coding-agent interface connected to local Buddhi daemon."""
+    """Keyboard-first Textual TUI connected to the local Buddhi daemon."""
 
     CSS_PATH = "styles/app.tcss"
-    TITLE = "Buddhi"
-    SUB_TITLE = "Local LiteRT-LM Agent"
+    TITLE = "Buddhi CLI"
     BINDINGS = [
-        Binding("ctrl+k", "focus_composer", "Command"),
         Binding("ctrl+t", "toggle_theme", "Theme"),
-        Binding("ctrl+n", "new_thread", "New Thread"),
-        Binding("ctrl+s", "open_sessions", "Sessions"),
-        Binding("ctrl+i", "open_inspector", "Inspector"),
-        Binding("escape", "interrupt_turn", "Stop"),
+        Binding("ctrl+k", "open_sessions", "Sessions"),
+        Binding("ctrl+i", "open_inspector", "Inspect"),
+        Binding("escape", "interrupt", "Interrupt"),
         Binding("ctrl+q", "quit", "Quit"),
     ]
 
-    def __init__(self, *, bridge: TuiRpcBridge | None = None) -> None:
+    def __init__(self, bridge: TuiRpcBridge | None = None) -> None:
         super().__init__()
         self.register_theme(BUDDHI_DARK)
         self.register_theme(BUDDHI_LIGHT)
@@ -45,10 +60,26 @@ class BuddhiTuiApp(App[None]):
         self.bridge = bridge or TuiRpcBridge(self.cfg, on_event=self._handle_rpc_event)
         if bridge is not None and bridge.on_event is None:
             bridge.on_event = self._handle_rpc_event
-        self.active_thread_id: str | None = None
-        self.active_turn_id: str | None = None
-        self._stream_chunks: list[str] = []
+        self.controller = TuiController()
+        self.commands: list[SlashCommand] = build_command_registry(Path.cwd())
         self._bg_tasks: set[asyncio.Task[Any]] = set()
+        self._spinner_timer: Timer | None = None
+
+    @property
+    def active_thread_id(self) -> str | None:
+        return self.controller.active_thread_id
+
+    @active_thread_id.setter
+    def active_thread_id(self, value: str | None) -> None:
+        self.controller.active_thread_id = value
+
+    @property
+    def active_turn_id(self) -> str | None:
+        return self.controller.active_turn_id
+
+    @active_turn_id.setter
+    def active_turn_id(self, value: str | None) -> None:
+        self.controller.active_turn_id = value
 
     def _spawn(self, coro: Any) -> asyncio.Task[Any]:
         task = asyncio.create_task(coro)
@@ -57,74 +88,101 @@ class BuddhiTuiApp(App[None]):
         return task
 
     def compose(self) -> ComposeResult:
-        yield Header()
-        model_label = self.cfg.default_model_file.removesuffix(".litertlm")
         yield StatusBar(
-            model=model_label,
+            model=self.cfg.resolved_model_id,
             backend=self.cfg.litert_backend,
             theme=self.theme,
+            daemon_state="connecting",
         )
         yield MessageLog()
-        yield Static("", id="suggestions-bar")
-        yield ComposerInput()
-        yield Footer()
+        yield Static("", id="waiting-indicator", classes="hidden")
+        yield CommandPalette()
+        yield Static("", id="suggestions-bar", classes="hidden")
+        with Vertical(id="composer-wrap"):
+            yield ComposerInput()
+        yield Static(KEY_HINTS, id="key-hints")
 
     def on_mount(self) -> None:
         log = self.query_one("#message-log", MessageLog)
-        log.append_assistant("Local agent ready. Use Ctrl+T to toggle light/dark theme.")
-        self.query_one("#composer", Input).focus()
+        log.append_assistant("Local agent ready. Type `/` for commands or `Ctrl+T` for theme.")
+        self.query_one("#composer", ComposerInput).focus()
+        self._spinner_timer = self.set_interval(0.12, self._on_spinner_tick)
         self._spawn(self._connect_daemon())
 
     async def on_unmount(self) -> None:
+        if self._spinner_timer is not None:
+            self._spinner_timer.stop()
         for task in list(self._bg_tasks):
             task.cancel()
         await self.bridge.close()
 
+    def _on_spinner_tick(self) -> None:
+        if not self.controller.waiting:
+            return
+        indicator = self.query_one("#waiting-indicator", Static)
+        indicator.update(self.controller.tick_spinner())
+
+    def _set_waiting(self, waiting: bool, label: str = "Thinking...") -> None:
+        indicator = self.query_one("#waiting-indicator", Static)
+        if waiting:
+            indicator.update(self.controller.start_waiting(label))
+            indicator.remove_class("hidden")
+        else:
+            self.controller.stop_waiting()
+            indicator.update("")
+            indicator.add_class("hidden")
+
     async def _connect_daemon(self) -> None:
-        connected = await self.bridge.connect()
+        bar = self.query_one("#status-bar", StatusBar)
+        log = self.query_one("#message-log", MessageLog)
+        if hasattr(self.bridge, "connect_with_status"):
+            connected, error = await self.bridge.connect_with_status()
+        else:
+            connected = await self.bridge.connect()
+            error = None
         if connected:
-            log = self.query_one("#message-log", MessageLog)
+            bar.update_state(daemon_state="ready", daemon_detail=None)
             log.append_system(
                 "Daemon",
                 f"Connected to {self.cfg.daemon_host}:{self.cfg.daemon_port}",
             )
+        else:
+            reason = error or "Daemon unreachable"
+            bar.update_state(daemon_state="error", daemon_detail=reason)
+            log.append_system("Daemon offline", reason)
 
     async def _handle_rpc_event(self, method: str, params: dict[str, Any]) -> None:
+        ev = normalize_rpc_event(method, params)
         log = self.query_one("#message-log", MessageLog)
-        if method == "item.delta":
-            turn_id = params.get("turn_id")
-            if isinstance(turn_id, str) and turn_id:
-                self.active_turn_id = turn_id
-            delta = str(params.get("delta") or "")
-            if delta:
-                self._stream_chunks.append(delta)
-                log.append_delta(delta)
-        elif method == "task.stream" and params.get("phase") == "tool":
-            log.append_tool_card(
-                str(params.get("log_line") or "tool"),
-                f"Tokens: {params.get('token_usage', 0)}",
-                status="running",
-            )
-        elif method == "replay.gap":
-            if self.active_thread_id:
-                self._spawn(self._resume_thread(self.active_thread_id))
-        elif method == "approval.requested":
-            approval_id = str(params.get("approval_id") or "")
-            tool_name = str(params.get("tool_name") or "tool")
-            risk_level = str(params.get("risk_level") or "mutating_workspace")
-            summary = str(params.get("args_summary") or "")
-            turn_id = params.get("turn_id")
-            call_id = params.get("call_id")
-            args_hash = params.get("args_hash")
+        if ev.turn_id:
+            self.controller.active_turn_id = ev.turn_id
 
-            def _on_decision(decision: str | None) -> None:
-                resolved = decision or "denied"
+        if ev.kind == "delta":
+            self.controller.record_delta(ev.text)
+            log.append_delta(ev.text)
+        elif ev.kind == "tool":
+            log.append_tool_card(
+                ev.tool_name,
+                f"Tokens: {ev.token_usage}",
+                status=ev.status or "running",
+            )
+        elif ev.kind == "replay_gap":
+            if self.controller.active_thread_id:
+                self._spawn(self._resume_thread(self.controller.active_thread_id))
+        elif ev.kind == "approval":
+            raw = ev.raw or {}
+            approval_id = str(raw.get("approval_id") or "")
+            turn_id = raw.get("turn_id")
+            call_id = raw.get("call_id")
+            args_hash = raw.get("args_hash")
+
+            def _on_decision(decision: str) -> None:
                 self._spawn(
                     self.bridge.call(
                         "approval/respond",
                         {
                             "approval_id": approval_id,
-                            "decision": resolved,
+                            "decision": decision,
                             "turn_id": turn_id,
                             "call_id": call_id,
                             "args_hash": args_hash,
@@ -132,213 +190,281 @@ class BuddhiTuiApp(App[None]):
                     )
                 )
 
-            self.push_screen(ApprovalModal(tool_name, risk_level, summary), _on_decision)
-        elif method == "server.warning":
-            log.append_system("Warning", str(params.get("message") or params.get("code") or ""))
-        elif method == "goal.updated":
-            state = str(params.get("state") or "")
-            log.append_system("Goal", f"State -> {state}")
-        elif method == "workflow.updated":
-            stage = str(params.get("stage") or params.get("status") or "")
-            log.append_system("Workflow", f"Status: {stage}")
-
-    def action_focus_composer(self) -> None:
-        self.query_one("#composer", Input).focus()
+            log.mount(ApprovalView(ev.tool_name, ev.status, ev.text, _on_decision))
+            log.scroll_end(animate=False)
+        elif ev.kind == "turn_done":
+            self._set_waiting(False)
+            log.end_stream()
+        elif ev.kind == "error":
+            self._set_waiting(False)
+            log.append_system("Error", ev.text)
+        elif ev.kind == "warning":
+            log.append_system("Warning", ev.text)
 
     def action_toggle_theme(self) -> None:
         self.theme = "buddhi-light" if self.theme == "buddhi-dark" else "buddhi-dark"
         self.query_one("#status-bar", StatusBar).update_state(theme=self.theme)
 
-    def action_new_thread(self) -> None:
-        self.active_thread_id = None
-        self.active_turn_id = None
+    def action_interrupt(self) -> None:
+        palette = self.query_one("#palette-list", CommandPalette)
+        if not palette.has_class("hidden"):
+            palette.hide()
+            return
+        self._set_waiting(False)
         log = self.query_one("#message-log", MessageLog)
-        log.clear()
-        log.append_assistant("Started a new local thread.")
-
-    def action_interrupt_turn(self) -> None:
-        if self.bridge.connected and self.active_turn_id:
-            turn_id = self.active_turn_id
+        if self.controller.active_turn_id and self.bridge.connected:
+            turn_id = self.controller.active_turn_id
+            log.append_system("Interrupt", f"Sending interrupt for turn {turn_id}")
             self._spawn(self._send_interrupt(turn_id))
+        else:
+            log.append_system("Interrupt", "No active turn to interrupt.")
 
     async def _send_interrupt(self, turn_id: str) -> None:
         try:
             await self.bridge.call("turn/interrupt", {"turn_id": turn_id})
-            self.query_one("#message-log", MessageLog).append_system(
-                "Turn", f"Interrupt requested for {turn_id}"
-            )
         except Exception as exc:
-            self.query_one("#message-log", MessageLog).append_system("Error", str(exc))
+            self.query_one("#message-log", MessageLog).append_system("Interrupt error", str(exc))
 
     def action_open_sessions(self) -> None:
         if not self.bridge.connected:
-            self.push_screen(SessionModal())
+            self.query_one("#message-log", MessageLog).append_system(
+                "Sessions", "Daemon not connected."
+            )
             return
         self._spawn(self._load_and_open_sessions())
 
     async def _load_and_open_sessions(self) -> None:
         try:
-            res = await self.bridge.call("thread/list", {"limit": 30})
-            threads = res.get("threads") or []
-            sessions = [(str(t["id"]), str(t.get("title") or "(untitled)")) for t in threads]
-        except Exception:
-            sessions = []
+            res = await self.bridge.call("thread/list", {"limit": 20})
+            threads = res.get("threads", []) if isinstance(res, dict) else []
+        except Exception as exc:
+            self.query_one("#message-log", MessageLog).append_system("Sessions error", str(exc))
+            return
 
-        def _on_pick(selected_id: str | None) -> None:
+        def _on_select(selected_id: str | None) -> None:
             if selected_id:
-                self.active_thread_id = selected_id
                 self._spawn(self._resume_thread(selected_id))
 
-        self.push_screen(SessionModal(sessions), _on_pick)
+        self.push_screen(SessionModal(threads), _on_select)
+
+    def action_open_inspector(self) -> None:
+        self.push_screen(InspectorModal(str(Path.cwd())))
+
+    def open_model_picker(self) -> None:
+        items = [PickerItem(self.cfg.resolved_model_id, self.cfg.resolved_model_id, "configured")]
+        self._spawn(self._load_and_open_model_picker(items))
+
+    async def _load_and_open_model_picker(self, fallback: list[PickerItem]) -> None:
+        items = fallback
+        if self.bridge.connected:
+            try:
+                res = await self.bridge.call("model/list", {})
+                models = res.get("models", []) if isinstance(res, dict) else []
+                parsed = [
+                    PickerItem(
+                        str(m.get("id", "")),
+                        str(m.get("id", "")),
+                        "default" if m.get("default") else str(m.get("size", "")),
+                    )
+                    for m in models
+                    if isinstance(m, dict) and m.get("id")
+                ]
+                if parsed:
+                    items = parsed
+            except Exception:
+                pass
+
+        def _on_pick(model_id: str | None) -> None:
+            if model_id:
+                self.query_one("#status-bar", StatusBar).update_state(model=model_id)
+                self.query_one("#message-log", MessageLog).append_system(
+                    "Model", f"Active model set to {model_id}"
+                )
+
+        self.push_screen(PickerModal("Select LiteRT-LM Model", items), _on_pick)
+
+    def open_theme_picker(self) -> None:
+        items = [
+            PickerItem("buddhi-dark", "Dark", "Design system dark palette"),
+            PickerItem("buddhi-light", "Light", "Design system light palette"),
+        ]
+
+        def _on_pick(theme_id: str | None) -> None:
+            if theme_id in {"buddhi-dark", "buddhi-light"}:
+                self.theme = theme_id
+                self.query_one("#status-bar", StatusBar).update_state(theme=theme_id)
+
+        self.push_screen(PickerModal("Select Theme", items), _on_pick)
+
+    async def _ensure_thread(self, title: str) -> str:
+        if self.controller.active_thread_id:
+            return self.controller.active_thread_id
+        res = await self.bridge.call("thread/create", {"title": title[:80], "source": "tui"})
+        thread_id = ""
+        if isinstance(res, dict):
+            raw_id = res.get("id") or (res.get("thread") or {}).get("id")
+            thread_id = str(raw_id or "")
+        self.controller.active_thread_id = thread_id
+        return thread_id
 
     async def _resume_thread(self, thread_id: str) -> None:
         log = self.query_one("#message-log", MessageLog)
-        log.clear()
         try:
-            res = await self.bridge.call("thread/get", {"thread_id": thread_id})
-            for item in res.get("items") or []:
-                itype = item.get("item_type")
-                content = str(item.get("content_text") or "")
-                if itype == "user_message":
-                    log.append_user(content)
-                elif itype == "assistant_message":
-                    log.append_assistant(content)
-            log.append_system("Session", f"Resumed thread {thread_id}")
+            res = await self.bridge.call("thread/resume", {"thread_id": thread_id})
         except Exception as exc:
-            log.append_system("Error", f"Could not resume {thread_id}: {exc}")
-
-    def action_open_inspector(self) -> None:
-        assets = discover_agents_assets(Path.cwd())
-        summary = (
-            f"Workspace: {Path.cwd()}\n"
-            f"Daemon: {'connected' if self.bridge.connected else 'offline'}\n"
-            f"Active thread: {self.active_thread_id or 'none'}\n"
-            f"Skills: {len(assets.skills)}\n"
-            f"Rules: {len(assets.rules)}\n"
-            f"MCP servers: {len(assets.mcp_servers)}"
-        )
-        self.push_screen(InspectorModal(summary))
-
-    async def _ensure_thread(self, title: str) -> str:
-        if self.active_thread_id:
-            return self.active_thread_id
-        created = await self.bridge.call(
-            "thread/create", {"title": title[:60], "source": "tui"}
-        )
-        self.active_thread_id = str(created["id"])
-        return self.active_thread_id
+            log.append_system("Resume error", str(exc))
+            return
+        self.controller.active_thread_id = thread_id
+        log.clear()
+        log.append_system("Session", f"Resumed {thread_id}")
+        items = res.get("items", []) if isinstance(res, dict) else []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            kind = str(item.get("item_kind") or "")
+            content = str(item.get("content") or "")
+            if kind == "user_message":
+                log.append_user(content)
+            elif kind == "assistant_message":
+                log.append_assistant(content)
+            elif kind == "tool_call":
+                log.append_tool_card(kind, content)
 
     async def _dispatch_prompt(self, text: str) -> None:
         log = self.query_one("#message-log", MessageLog)
         if not self.bridge.connected:
-            log.append_assistant(
-                f"Daemon offline ({self.cfg.daemon_host}:{self.cfg.daemon_port}). "
-                "Start with `buddhi serve`."
+            log.append_system(
+                "Offline",
+                "Daemon not connected. Launch `buddhi serve` or check `~/.buddhi/logs/daemon.log`.",
             )
             return
-        self._stream_chunks.clear()
+        self.controller.reset_stream()
+        self._set_waiting(True, "Generating response...")
         try:
             thread_id = await self._ensure_thread(text)
             res = await self.bridge.call(
                 "turn/start",
-                {"thread_id": thread_id, "prompt": text, "workspace": str(Path.cwd())},
+                {"thread_id": thread_id, "prompt": text},
+                timeout_s=180.0,
             )
-            self.active_turn_id = None
-            log.end_stream()
-            final_text = str(res.get("final_text") or "")
-            if not self._stream_chunks and final_text:
-                log.append_assistant(final_text)
-            elif res.get("status") == "error":
-                log.append_system("Error", str(res.get("error") or "Turn failed"))
-        except Exception as exc:
-            self.active_turn_id = None
-            log.append_system("Error", str(exc))
-
-    async def _dispatch_slash(self, cmd: str, arg: str) -> None:
-        log = self.query_one("#message-log", MessageLog)
-        if not self.bridge.connected:
-            log.append_system(cmd, arg or f"(daemon offline; start `buddhi serve` to run {cmd})")
-            return
-        try:
-            if cmd == "/goal":
-                if not arg:
-                    log.append_system("Goal", "(use: /goal <objective>)")
+            if isinstance(res, dict):
+                turn_id = res.get("turn_id")
+                if isinstance(turn_id, str) and turn_id:
+                    self.controller.active_turn_id = turn_id
+                if res.get("status") == "error":
+                    log.append_system("Error", str(res.get("error") or "Turn failed"))
                     return
-                thread_id = await self._ensure_thread(f"Goal: {arg}")
-                res = await self.bridge.call(
-                    "thread/goal/set", {"thread_id": thread_id, "objective": arg}
-                )
-                goal_obj = res.get("goal") if isinstance(res.get("goal"), dict) else res
-                log.append_system("Goal", f"Set ({goal_obj.get('id')}): {arg}")
-            elif cmd == "/workflow":
-                if not arg:
-                    log.append_system("Workflow (Paper2Code)", "(use: /workflow <paper-title>)")
-                    return
-                res = await self.bridge.call("workflow/run", {"title": arg, "dry_run": False})
-                wf_obj = res.get("workflow") if isinstance(res.get("workflow"), dict) else res
-                log.append_system(
-                    "Workflow (Paper2Code)", f"{wf_obj.get('id')} -> {wf_obj.get('status')}"
-                )
-            elif cmd == "/schedule":
-                if not arg:
-                    log.append_system("Schedule", "(use: /schedule <cron-expr>)")
-                    return
-                res = await self.bridge.call(
-                    "automation/create",
-                    {
-                        "name": f"TUI Schedule ({arg})",
-                        "schedule_kind": "cron",
-                        "schedule_expr": arg,
-                        "target_kind": "prompt",
-                        "target_payload": {"prompt": arg},
-                    },
-                )
-                auto_obj = (
-                    res.get("automation") if isinstance(res.get("automation"), dict) else res
-                )
-                log.append_system("Schedule", f"Created automation {auto_obj.get('id')}")
-            elif cmd == "/model":
-                res = await self.bridge.call("model/status")
-                log.append_system(
-                    "Model",
-                    f"{res.get('default_model')} ({res.get('backend')}, "
-                    f"healthy={res.get('healthy')})",
-                )
+                content = str(res.get("final_text") or res.get("content") or "")
+                if content and not self.controller._stream_chunks:
+                    log.append_assistant(content)
+                else:
+                    log.end_stream()
         except Exception as exc:
             log.append_system("Error", str(exc))
+        finally:
+            self._set_waiting(False)
 
-    def on_input_changed(self, event: Input.Changed) -> None:
-        composer = self.query_one("#composer", ComposerInput)
-        bar = self.query_one("#suggestions-bar", Static)
-        hints = composer.suggestions(Path.cwd())
-        bar.update("Suggestions: " + "  ".join(hints[:6]) if hints else "")
-
-    def on_input_submitted(self, event: Input.Submitted) -> None:
-        self.query_one("#suggestions-bar", Static).update("")
-        text = event.value.strip()
-        if not text:
-            return
-        event.input.value = ""
+    async def _dispatch_slash(self, prefix: str, arg: str) -> None:
         log = self.query_one("#message-log", MessageLog)
-        if text == "/theme":
-            self.action_toggle_theme()
+        bar = self.query_one("#status-bar", StatusBar)
+        if prefix == "/theme":
+            if arg in {"dark", "light"}:
+                self.theme = f"buddhi-{arg}"
+                bar.update_state(theme=self.theme)
+            else:
+                self.open_theme_picker()
             return
-        if text == "/clear":
-            self.action_new_thread()
+        if prefix == "/clear":
+            log.clear()
+            self.controller.active_thread_id = None
             return
-        if text == "/sessions":
+        if prefix == "/sessions":
             self.action_open_sessions()
             return
-        if text == "/inspect":
+        if prefix == "/inspect":
             self.action_open_inspector()
             return
-        for prefix in ("/goal", "/workflow", "/schedule", "/model"):
-            if text == prefix or text.startswith(f"{prefix} "):
-                arg = text.removeprefix(prefix).strip()
-                self._spawn(self._dispatch_slash(prefix, arg))
-                return
+        if prefix == "/model":
+            self.open_model_picker()
+            return
+        if prefix == "/help":
+            lines = "\n".join(f"- `{c.name}` — {c.description}" for c in self.commands)
+            log.append_assistant(f"### Commands\n\n{lines}")
+            return
+        if prefix == "/goal" and arg:
+            self.controller.set_goal(arg)
+            bar.update_state(goal_state=self.controller.goal.label())
+        if not self.bridge.connected:
+            log.append_system("Offline", f"Daemon not connected for {prefix}.")
+            return
+        try:
+            if prefix == "/goal":
+                thread_id = await self._ensure_thread(arg or "Goal")
+                res = await self.bridge.call(
+                    "thread/goal/set",
+                    {"thread_id": thread_id, "objective": arg or "Default goal"},
+                )
+                goal_id = ""
+                if isinstance(res, dict):
+                    raw_gid = res.get("id") or (res.get("goal") or {}).get("id")
+                    goal_id = str(raw_gid or "")
+                log.append_system("Goal", f"Created {goal_id}")
+            elif prefix == "/schedule":
+                res = await self.bridge.call("schedule/list", {})
+                log.append_system("Schedule", str(res))
+            elif prefix == "/workflow":
+                log.append_system("Workflow", f"Queued: {arg or 'default'}")
+            else:
+                log.append_system("Skill", f"Running {prefix} {arg}".strip())
+                await self._dispatch_prompt(f"{prefix} {arg}".strip())
+        except Exception as exc:
+            log.append_system("Error", str(exc))
+
+    def on_text_area_changed(self, event: ComposerInput.Changed) -> None:
+        if event.text_area.id != "composer":
+            return
+        palette = self.query_one("#palette-list", CommandPalette)
+        sug_bar = self.query_one("#suggestions-bar", Static)
+        text = event.text_area.text.strip()
+        if text.startswith("/") and " " not in text:
+            palette.set_commands(filter_commands(text, self.commands))
+            sug_bar.add_class("hidden")
+            return
+        palette.hide()
+        matches = self.query_one("#composer", ComposerInput).suggestions(Path.cwd())
+        if matches:
+            sug_bar.update("  ".join(matches[:6]))
+            sug_bar.remove_class("hidden")
+        else:
+            sug_bar.update("")
+            sug_bar.add_class("hidden")
+
+    def on_option_list_option_selected(self, event: CommandPalette.OptionSelected) -> None:
+        if event.option_list.id != "palette-list":
+            return
+        palette = self.query_one("#palette-list", CommandPalette)
+        cmd = palette.selected_command()
+        palette.hide()
+        if cmd is not None:
+            composer = self.query_one("#composer", ComposerInput)
+            composer.value = ""
+            self._spawn(self._dispatch_slash(cmd.name, ""))
+            composer.focus()
+
+    def on_composer_input_submitted(self, event: ComposerInput.Submitted) -> None:
+        text = event.value.strip()
+        composer = event.composer
+        composer.value = ""
+        self.query_one("#palette-list", CommandPalette).hide()
+        self.query_one("#suggestions-bar", Static).add_class("hidden")
+        if not text:
+            return
+        log = self.query_one("#message-log", MessageLog)
         if text.startswith("/"):
-            log.write(f"[bold]Command:[/] {text}")
+            parts = text.split(maxsplit=1)
+            prefix = parts[0].lower()
+            arg = parts[1] if len(parts) > 1 else ""
+            self._spawn(self._dispatch_slash(prefix, arg))
             return
         log.append_user(text)
         self._spawn(self._dispatch_prompt(text))

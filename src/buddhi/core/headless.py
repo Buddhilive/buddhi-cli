@@ -156,7 +156,7 @@ async def run_headless_exec(
     try:
         proj = container.repos.upsert_project(str(workspace.resolve()))
         thread = container.repos.create_thread(project_id=proj.id, title=prompt[:80], source="cli")
-        chosen_model = model or cfg.default_model_file.removesuffix(".litertlm")
+        chosen_model = model or cfg.resolved_model_id
 
         if detach:
             turn = container.repos.create_turn(thread.id, prompt, model_id=chosen_model)

@@ -15,6 +15,7 @@ from typing import Any
 import httpx
 
 from buddhi.config import BuddhiConfig
+from buddhi.runtime import litert_models
 
 
 class LiteRTNotFoundError(RuntimeError):
@@ -51,19 +52,16 @@ class LiteRTManager:
         )
 
     def write_config(self, backend: str | None = None) -> Path:
-        """Render an isolated Buddhi-owned config without touching ~/.litert-lm/config.json."""
+        """Render an isolated Buddhi-owned config matching LiteRT-LM's AppConfig schema."""
         self.config.ensure_dirs()
         chosen_backend = backend or self.config.litert_backend
         if chosen_backend == "auto":
             chosen_backend = "gpu"
-        payload = {
+        default_cfg: dict[str, Any] = {
             "backend": chosen_backend,
-            "enable_speculative_decoding": self.config.speculative_decoding,
-            "default_model_repo": self.config.default_model_repo,
-            "default_model_file": self.config.default_model_file,
-            "host": self.config.litert_host,
-            "port": self.config.litert_port,
+            "speculative_decoding": "on" if self.config.speculative_decoding else "off",
         }
+        payload: dict[str, Any] = {"default": default_cfg, "models": {}}
         target = self.config.litert_config_path
         target.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         self.active_backend = chosen_backend
@@ -94,6 +92,9 @@ class LiteRTManager:
         if backends_to_try[0] == "gpu" and self.config.fallback_to_cpu:
             backends_to_try.append("cpu")
 
+        log_path = self.config.litert_log_path
+        self.config.ensure_dirs()
+
         for idx, backend in enumerate(backends_to_try):
             config_path = self.write_config(backend=backend)
             cmd = [
@@ -106,16 +107,25 @@ class LiteRTManager:
                 "--port",
                 str(self.config.litert_port),
             ]
-            kwargs: dict[str, Any] = {
-                "stdout": subprocess.DEVNULL,
-                "stderr": subprocess.DEVNULL,
-                "text": True,
-            }
-            if os.name == "nt":
-                kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
-            else:
-                kwargs["start_new_session"] = True
-            self._process = subprocess.Popen(cmd, **kwargs)
+            with log_path.open("a", encoding="utf-8") as log_file:
+                log_file.write(f"\n--- starting litert-lm serve (backend={backend}) ---\n")
+                log_file.flush()
+                kwargs: dict[str, Any] = {
+                    "stdout": log_file,
+                    "stderr": subprocess.STDOUT,
+                    "text": True,
+                }
+                if os.name == "nt":
+                    no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+                    new_group = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+                    kwargs["creationflags"] = no_window | new_group
+                    startupinfo = subprocess.STARTUPINFO()
+                    startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+                    startupinfo.wShowWindow = subprocess.SW_HIDE
+                    kwargs["startupinfo"] = startupinfo
+                else:
+                    kwargs["start_new_session"] = True
+                self._process = subprocess.Popen(cmd, **kwargs)
             self._record_runtime_state(self._process.pid, backend)
 
             deadline = time.monotonic() + startup_timeout_s
@@ -137,9 +147,11 @@ class LiteRTManager:
             if idx == 0 and backend == "gpu" and self.config.fallback_to_cpu:
                 warnings.append("LITERT_GPU_FALLBACK: GPU backend failed; falling back to CPU.")
 
+        log_tail = _read_log_tail(log_path)
+        detail = f"\nRecent litert.log output:\n{log_tail}" if log_tail else ""
         raise LiteRTStartupError(
             f"litert-lm serve failed to become healthy on {self.base_url} "
-            f"within {startup_timeout_s}s"
+            f"within {startup_timeout_s}s{detail}"
         )
 
     def stop(self) -> None:
@@ -179,25 +191,41 @@ class LiteRTManager:
             check=False,
         )
 
+    def list_installed_models(self) -> list[litert_models.InstalledModel]:
+        return litert_models.list_installed(self.run_cli)
+
+    def resolve_default_model_id(self) -> str:
+        """Resolve configured model against installed `litert-lm list` entries."""
+        requested = self.config.resolved_model_id
+        try:
+            installed = self.list_installed_models()
+        except (LiteRTNotFoundError, RuntimeError):
+            return requested
+        return litert_models.resolve_model_id(requested, installed)
+
     def list_models(self) -> list[dict[str, Any]]:
         if self.is_healthy():
             try:
                 resp = httpx.get(f"{self.base_url}/v1/models", timeout=3.0)
                 if resp.status_code == 200:
                     data = resp.json().get("data", [])
-                    if isinstance(data, list):
+                    if isinstance(data, list) and data:
                         return data
             except httpx.HTTPError:
                 pass
-        return [
-            {
-                "id": self.config.default_model_file.removesuffix(".litertlm"),
-                "repo": self.config.default_model_repo,
-                "filename": self.config.default_model_file,
-                "backend": self.active_backend,
-                "default": True,
-            }
-        ]
+        try:
+            installed = self.list_installed_models()
+            if installed:
+                try:
+                    default_id = litert_models.resolve_model_id(
+                        self.config.resolved_model_id, installed
+                    )
+                except litert_models.ModelResolutionError:
+                    default_id = None
+                return [item.to_dict(default_id=default_id) for item in installed]
+        except (LiteRTNotFoundError, RuntimeError):
+            pass
+        return []
 
     def _record_runtime_state(self, pid: int, backend: str) -> None:
         self.config.ensure_dirs()
@@ -213,3 +241,13 @@ class LiteRTManager:
             ),
             encoding="utf-8",
         )
+
+
+def _read_log_tail(path: Path, max_lines: int = 20) -> str:
+    if not path.exists():
+        return ""
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        return "\n".join(lines[-max_lines:])
+    except OSError:
+        return ""

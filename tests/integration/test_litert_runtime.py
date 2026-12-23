@@ -28,9 +28,9 @@ def test_write_isolated_config_uses_buddhi_path(isolated_env: dict[str, Path]) -
     path = mgr.write_config(backend="cpu")
     assert path == cfg.litert_config_path
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert data["backend"] == "cpu"
-    assert data["enable_speculative_decoding"] is True
-    assert data["default_model_repo"] == cfg.default_model_repo
+    assert data["default"]["backend"] == "cpu"
+    assert data["default"]["speculative_decoding"] == "on"
+    assert data["models"] == {}
 
 
 async def test_litert_client_parses_sse_stream() -> None:

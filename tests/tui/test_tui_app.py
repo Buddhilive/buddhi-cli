@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from buddhi.tui.app import ApprovalModal, BuddhiTuiApp
 from buddhi.tui.widgets import MessageLog
 
 
-async def test_tui_theme_toggle_and_input() -> None:
+async def test_tui_theme_toggle_and_input(isolated_env: dict[str, Path]) -> None:
     app = BuddhiTuiApp()
     async with app.run_test() as pilot:
         assert app.theme == "buddhi-dark"
@@ -28,7 +30,7 @@ async def test_tui_theme_toggle_and_input() -> None:
         log.end_stream()
 
 
-async def test_approval_modal_keyboard_decision() -> None:
+async def test_approval_modal_keyboard_decision(isolated_env: dict[str, Path]) -> None:
     decisions: list[str | None] = []
     app = BuddhiTuiApp()
     async with app.run_test() as pilot:

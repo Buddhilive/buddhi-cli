@@ -21,7 +21,9 @@ from buddhi.cli.capability_cmds import register_capability_cli
 from buddhi.config import load_config, read_daemon_state, write_default_config
 from buddhi.core.container import AppContainer
 from buddhi.core.headless import EXIT_ERROR, EXIT_INTERRUPTED, EXIT_OK, run_headless_exec
+from buddhi.runtime import litert_models
 from buddhi.runtime.litert_manager import LiteRTManager, LiteRTNotFoundError
+from buddhi.service.lifecycle import DaemonStartupError, ensure_daemon
 from buddhi.storage.db import DatabaseManager
 from buddhi.storage.repositories import Repositories
 
@@ -60,6 +62,11 @@ register_capability_cli(capability_app)
 
 
 def _launch_tui() -> None:
+    cfg = load_config()
+    try:
+        ensure_daemon(cfg, timeout_s=20.0)
+    except DaemonStartupError as exc:
+        typer.echo(f"Warning: {exc}", err=True)
     from buddhi.tui.app import BuddhiTuiApp
 
     BuddhiTuiApp().run()
@@ -102,6 +109,16 @@ def doctor_cmd() -> None:
     except LiteRTNotFoundError as exc:
         litert_bin = str(exc)
         litert_ok = False
+    installed_ids: list[str] = []
+    resolved_model: str | None = None
+    model_error: str | None = None
+    if litert_ok:
+        try:
+            installed = mgr.list_installed_models()
+            installed_ids = [item.id for item in installed]
+            resolved_model = litert_models.resolve_model_id(cfg.resolved_model_id, installed)
+        except (litert_models.ModelResolutionError, RuntimeError) as exc:
+            model_error = str(exc)
     assets = discover_agents_assets(Path.cwd())
     report = {
         "version": __version__,
@@ -111,6 +128,10 @@ def doctor_cmd() -> None:
         "litert_binary": litert_bin,
         "litert_healthy": mgr.is_healthy(timeout_s=0.5),
         "default_model": f"{cfg.default_model_repo}/{cfg.default_model_file}",
+        "configured_model_id": cfg.resolved_model_id,
+        "resolved_model_id": resolved_model,
+        "installed_models": installed_ids,
+        "model_error": model_error,
         "agents_skills": len(assets.skills),
         "agents_rules": len(assets.rules),
         "agents_mcp": len(assets.mcp_servers),
@@ -149,23 +170,24 @@ def serve_cmd(
 def web_cmd(no_open: bool = typer.Option(False, help="Do not launch browser")) -> None:
     """Open the Angular 22 + angular.lk WebUI over loopback HTTP."""
     cfg = load_config()
-    state = read_daemon_state(cfg.daemon_state_path)
-    base_url = f"http://{cfg.daemon_host}:{cfg.daemon_port}"
     try:
-        health = httpx.get(f"{base_url}/health", timeout=1.0)
-        if health.status_code != 200:
-            raise httpx.HTTPError("unhealthy")
-    except httpx.HTTPError as exc:
-        typer.echo(f"Daemon not running on {base_url}. Start it with: buddhi serve", err=True)
+        handle = ensure_daemon(cfg, timeout_s=20.0)
+    except DaemonStartupError as exc:
+        typer.echo(str(exc), err=True)
         raise typer.Exit(code=EXIT_ERROR) from exc
-    if state is None or not state.get("local_token"):
+    base_url = handle.base_url
+    token = handle.token
+    if not token:
+        state = read_daemon_state(cfg.daemon_state_path)
+        token = str(state["local_token"]) if state and state.get("local_token") else None
+    if not token:
         typer.echo("Missing daemon state token.", err=True)
         raise typer.Exit(code=EXIT_ERROR)
     target_url = base_url
     try:
         resp = httpx.post(
             f"{base_url}/auth/ticket",
-            headers={"Authorization": f"Bearer {state['local_token']}"},
+            headers={"Authorization": f"Bearer {token}"},
             timeout=2.0,
         )
         if resp.status_code == 200:
@@ -184,6 +206,12 @@ def desktop_cmd() -> None:
     """Launch the built-from-source Tauri v2 Desktop app."""
     import os
     import subprocess
+
+    cfg = load_config()
+    try:
+        ensure_daemon(cfg, timeout_s=20.0)
+    except DaemonStartupError as exc:
+        typer.echo(f"Warning: {exc}", err=True)
 
     candidates = [
         Path(os.environ["BUDDHI_DESKTOP_BIN"]) if os.environ.get("BUDDHI_DESKTOP_BIN") else None,
@@ -287,44 +315,78 @@ def model_pull_cmd(
     filename: str = typer.Argument(..., help=".litertlm filename"),
 ) -> None:
     mgr = LiteRTManager(load_config())
-    res = mgr.run_cli("import", f"--from-huggingface-repo={repo}", filename, timeout_s=600.0)
+    res = litert_models.import_model(mgr.run_cli, filename, repo=repo, timeout_s=600.0)
+    typer.echo(res.stdout or res.stderr)
+    raise typer.Exit(code=res.returncode)
+
+
+@model_app.command("import")
+def model_import_cmd(
+    target: str = typer.Argument(..., help="Local .litertlm path or filename"),
+    repo: str | None = typer.Option(None, "--repo", help="Optional Hugging Face repo ID"),
+) -> None:
+    mgr = LiteRTManager(load_config())
+    res = litert_models.import_model(mgr.run_cli, target, repo=repo, timeout_s=600.0)
     typer.echo(res.stdout or res.stderr)
     raise typer.Exit(code=res.returncode)
 
 
 @model_app.command("describe")
-def model_describe_cmd(name: str = typer.Argument(..., help="Model name")) -> None:
+def model_describe_cmd(name: str = typer.Argument(..., help="Model ID")) -> None:
     mgr = LiteRTManager(load_config())
-    res = mgr.run_cli("describe", name)
+    res = litert_models.describe_model(mgr.run_cli, name)
+    typer.echo(res.stdout or res.stderr)
+    raise typer.Exit(code=res.returncode)
+
+
+@model_app.command("rename")
+def model_rename_cmd(
+    old_name: str = typer.Argument(..., help="Current model ID"),
+    new_name: str = typer.Argument(..., help="New model ID"),
+) -> None:
+    mgr = LiteRTManager(load_config())
+    res = litert_models.rename_model(mgr.run_cli, old_name, new_name)
     typer.echo(res.stdout or res.stderr)
     raise typer.Exit(code=res.returncode)
 
 
 @model_app.command("delete")
-def model_delete_cmd(name: str = typer.Argument(..., help="Model name")) -> None:
+def model_delete_cmd(name: str = typer.Argument(..., help="Model ID")) -> None:
     mgr = LiteRTManager(load_config())
-    res = mgr.run_cli("delete", name)
+    res = litert_models.delete_model(mgr.run_cli, name)
     typer.echo(res.stdout or res.stderr)
     raise typer.Exit(code=res.returncode)
 
 
 @model_app.command("use")
-def model_use_cmd(model_file: str = typer.Argument(..., help=".litertlm filename")) -> None:
+def model_use_cmd(model_id: str = typer.Argument(..., help="Installed LiteRT-LM model ID")) -> None:
     cfg = load_config()
     cfg.ensure_dirs()
-    updated = cfg.model_copy(update={"default_model_file": model_file})
+    mgr = LiteRTManager(cfg)
+    resolved = model_id
+    try:
+        installed = mgr.list_installed_models()
+        if installed:
+            resolved = litert_models.resolve_model_id(model_id, installed)
+    except (LiteRTNotFoundError, RuntimeError):
+        pass
+    updated = cfg.model_copy(update={"default_model_id": resolved})
     if cfg.config_path.exists():
         text = cfg.config_path.read_text(encoding="utf-8")
-        lines = [
-            f'default_model_file = "{model_file}"'
-            if line.strip().startswith("default_model_file")
-            else line
-            for line in text.splitlines()
-        ]
+        found = False
+        lines: list[str] = []
+        for line in text.splitlines():
+            if line.strip().startswith("default_model_id"):
+                lines.append(f'default_model_id = "{resolved}"')
+                found = True
+            else:
+                lines.append(line)
+        if not found:
+            lines.append(f'default_model_id = "{resolved}"')
         cfg.config_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     else:
         write_default_config(updated)
-    typer.echo(json.dumps({"default_model_file": model_file}, indent=2))
+    typer.echo(json.dumps({"default_model_id": resolved}, indent=2))
 
 
 @hooks_app.command("status")
@@ -406,10 +468,38 @@ def mcp_trust_cmd() -> None:
         db.close()
 
 
+@mcp_app.command("install")
+def mcp_install_cmd(
+    antigravity: bool = typer.Option(
+        True, "--antigravity", help="Write project `.agents/mcp_config.json` entry"
+    ),
+    workspace: str | None = typer.Option(
+        None, "--workspace", help="Project workspace path (default cwd)"
+    ),
+) -> None:
+    """Register a project-isolated stdio MCP proxy for Antigravity."""
+    from buddhi.mcp_server.proxy import install_antigravity_mcp_config
+
+    if not antigravity:
+        typer.echo("Only --antigravity is currently supported.", err=True)
+        raise typer.Exit(code=EXIT_ERROR)
+    target_ws = (Path(workspace) if workspace else Path.cwd()).expanduser().resolve()
+    path = install_antigravity_mcp_config(target_ws)
+    typer.echo(json.dumps({"installed": str(path), "workspace": str(target_ws)}, indent=2))
+
+
 @mcp_app.command("serve")
 def mcp_serve_cmd(
     mode: str = typer.Option("capability", "--mode", help="capability | legacy"),
     transport: str = typer.Option("stdio", "--transport", help="stdio | http"),
+    workspace: str | None = typer.Option(
+        None, "--workspace", help="Project workspace path (default cwd)"
+    ),
+    proxy: bool = typer.Option(
+        False,
+        "--proxy",
+        help="Proxy stdio MCP through the shared loopback daemon (auto-starts daemon)",
+    ),
     host: str = typer.Option("127.0.0.1", "--host", help="Loopback bind host (http only)"),
     port: int = typer.Option(7421, "--port", help="Loopback bind port (http only)"),
     promote_tools: bool = typer.Option(
@@ -419,7 +509,17 @@ def mcp_serve_cmd(
     """Start the local-only Unified Capability Graph MCP server."""
     from buddhi.config import validate_loopback_host
     from buddhi.mcp_server.http_transport import create_mcp_http_app
+    from buddhi.mcp_server.proxy import run_mcp_proxy_stdio
     from buddhi.mcp_server.server import run_mcp_stdio
+
+    target_ws = (Path(workspace) if workspace else Path.cwd()).expanduser().resolve()
+    cfg = load_config()
+    if proxy:
+        if transport != "stdio":
+            typer.echo("--proxy requires --transport stdio.", err=True)
+            raise typer.Exit(code=EXIT_ERROR)
+        asyncio.run(run_mcp_proxy_stdio(cfg, workspace=target_ws))
+        return
 
     if mode not in {"capability", "legacy"}:
         typer.echo(f"Invalid --mode {mode!r}; expected capability or legacy.", err=True)
@@ -428,8 +528,7 @@ def mcp_serve_cmd(
         typer.echo(f"Invalid --transport {transport!r}; expected stdio or http.", err=True)
         raise typer.Exit(code=EXIT_ERROR)
 
-    cfg = load_config()
-    container = AppContainer(cfg, workspace=Path.cwd(), non_tty=True)
+    container = AppContainer(cfg, workspace=target_ws, non_tty=True)
     container.start_sync()
 
     if transport == "stdio":

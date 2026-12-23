@@ -28,6 +28,7 @@ from buddhi.runtime.tokenizer import estimate_messages_tokens, is_context_pressu
 from buddhi.storage.repositories import Repositories
 
 MAX_TOOL_ROUNDS = 8
+MAX_SYSTEM_PROMPT_CHARS = 3200
 
 GOAL_TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
@@ -83,6 +84,7 @@ class AgentRunner:
         mcp_bridge: McpToolBridge | None = None,
         capabilities: CapabilityGraphService | None = None,
         ensure_runtime: Callable[[], Awaitable[Any]] | None = None,
+        resolve_model: Callable[[], str] | None = None,
     ) -> None:
         self.config = config
         self.repos = repos
@@ -93,6 +95,7 @@ class AgentRunner:
         self.mcp_bridge = mcp_bridge
         self.capabilities = capabilities
         self._ensure_runtime = ensure_runtime
+        self._resolve_model = resolve_model
         self._active_turns: dict[str, asyncio.Event] = {}
 
     def interrupt_turn(self, turn_id: str) -> bool:
@@ -141,7 +144,10 @@ class AgentRunner:
                     parts.append(
                         f"- [{stub.id}] ({stub.kind}) {stub.name}: {stub.summary}{parent}"
                     )
-            return "\n\n".join(parts)
+            rendered = "\n\n".join(parts)
+            if len(rendered) > MAX_SYSTEM_PROMPT_CHARS:
+                rendered = rendered[:MAX_SYSTEM_PROMPT_CHARS] + "\n..."
+            return rendered
 
         assets = discover_agents_assets(workspace)
         parts = [
@@ -150,13 +156,16 @@ class AgentRunner:
         ]
         if assets.rules:
             parts.append("## Workspace Rules")
-            for rule in assets.rules[:10]:
-                parts.append(f"### {rule.name}\n{rule.content[:1500]}")
+            for rule in assets.rules[:6]:
+                parts.append(f"### {rule.name}\n{rule.content[:400]}")
         if assets.skills:
             parts.append("## Available Skills")
-            for skill in assets.skills[:30]:
-                parts.append(f"- {skill.name}: {skill.description}")
-        return "\n\n".join(parts)
+            for skill in assets.skills[:20]:
+                parts.append(f"- {skill.name}: {skill.description[:100]}")
+        rendered = "\n\n".join(parts)
+        if len(rendered) > MAX_SYSTEM_PROMPT_CHARS:
+            rendered = rendered[:MAX_SYSTEM_PROMPT_CHARS] + "\n..."
+        return rendered
 
     async def run_turn(
         self,
@@ -167,7 +176,12 @@ class AgentRunner:
         model: str | None = None,
         goal_id: str | None = None,
     ) -> dict[str, Any]:
-        chosen_model = model or self.config.default_model_file.removesuffix(".litertlm")
+        default_model = (
+            self._resolve_model()
+            if self._resolve_model is not None
+            else self.config.resolved_model_id
+        )
+        chosen_model = model or default_model
         turn = self.repos.create_turn(thread_id, prompt, model_id=chosen_model, goal_id=goal_id)
         self.repos.append_turn_item(turn.id, thread_id, "user_message", prompt)
 

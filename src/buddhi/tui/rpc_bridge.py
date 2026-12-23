@@ -28,6 +28,7 @@ class TuiRpcBridge:
         self.ws_url = f"ws://{cfg.daemon_host}:{cfg.daemon_port}/ws"
         self.last_seq = 0
         self.connected = False
+        self.last_error: str | None = None
         self._ws: ClientConnection | None = None
         self._next_id = 1
         self._pending: dict[int, asyncio.Future[Any]] = {}
@@ -45,6 +46,7 @@ class TuiRpcBridge:
         token = self._load_token()
         if not token:
             self.connected = False
+            self.last_error = "Missing daemon token (daemon may not be running)"
             return False
         try:
             self._ws = await websockets.connect(
@@ -56,14 +58,20 @@ class TuiRpcBridge:
                 open_timeout=2.0,
             )
             self.connected = True
+            self.last_error = None
             self._reader_task = asyncio.create_task(self._read_loop())
             if self.last_seq > 0:
                 await self._replay_missed_events()
             return True
-        except Exception:
+        except Exception as exc:
             self.connected = False
+            self.last_error = f"{type(exc).__name__}: {exc}"
             self._ws = None
             return False
+
+    async def connect_with_status(self) -> tuple[bool, str | None]:
+        ok = await self.connect()
+        return ok, self.last_error
 
     async def close(self) -> None:
         self._closed = True
@@ -83,7 +91,13 @@ class TuiRpcBridge:
                 fut.set_exception(ConnectionError("RPC bridge closed"))
         self._pending.clear()
 
-    async def call(self, method: str, params: dict[str, Any] | None = None) -> Any:
+    async def call(
+        self,
+        method: str,
+        params: dict[str, Any] | None = None,
+        *,
+        timeout_s: float = 30.0,
+    ) -> Any:
         if self._ws is None or not self.connected:
             raise ConnectionError("Not connected to Buddhi daemon")
         req_id = self._next_id
@@ -93,7 +107,7 @@ class TuiRpcBridge:
         self._pending[req_id] = fut
         payload = {"jsonrpc": "2.0", "id": req_id, "method": method, "params": params or {}}
         await self._ws.send(json.dumps(payload))
-        return await asyncio.wait_for(fut, timeout=30.0)
+        return await asyncio.wait_for(fut, timeout=timeout_s)
 
     async def _replay_missed_events(self) -> None:
         try:

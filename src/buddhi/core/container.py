@@ -83,6 +83,7 @@ class AppContainer:
             mcp_bridge=self.mcp_bridge,
             capabilities=self.capabilities,
             ensure_runtime=self.ensure_litert_started,
+            resolve_model=self.litert_manager.resolve_default_model_id,
         )
         self.watcher = AgentsWatcher(
             self.workspace,

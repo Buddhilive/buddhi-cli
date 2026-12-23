@@ -88,6 +88,14 @@ class LiteRTClient:
                     chunk = json.loads(raw)
                 except json.JSONDecodeError:
                     continue
+                if isinstance(chunk, dict) and chunk.get("error"):
+                    err = chunk["error"]
+                    msg = (
+                        str(err.get("message") or err)
+                        if isinstance(err, dict)
+                        else str(err)
+                    )
+                    raise RuntimeError(f"LiteRT-LM stream error: {msg}")
                 choices = chunk.get("choices") or []
                 if not choices:
                     continue

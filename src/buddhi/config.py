@@ -75,6 +75,7 @@ class BuddhiConfig(BaseModel):
     litert_port: int = Field(default=DEFAULT_LITERT_PORT, ge=0, le=65535)
     default_model_repo: str = DEFAULT_MODEL_REPO
     default_model_file: str = DEFAULT_MODEL_FILE
+    default_model_id: str | None = None
     litert_backend: Literal["gpu", "cpu", "auto"] = "gpu"
     fallback_to_cpu: bool = True
     speculative_decoding: bool = False
@@ -132,6 +133,17 @@ class BuddhiConfig(BaseModel):
     @property
     def logs_dir(self) -> Path:
         return self.home_dir / "logs"
+
+    @property
+    def litert_log_path(self) -> Path:
+        return self.logs_dir / "litert.log"
+
+    @property
+    def resolved_model_id(self) -> str:
+        """Return explicit default_model_id or filename stem without .litertlm."""
+        if self.default_model_id:
+            return self.default_model_id
+        return self.default_model_file.removesuffix(".litertlm")
 
     def ensure_dirs(self) -> None:
         for path in (self.home_dir, self.artifacts_dir, self.backups_dir, self.logs_dir):

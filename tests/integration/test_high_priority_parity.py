@@ -274,7 +274,13 @@ async def test_tui_wires_prompts_and_slash_commands_to_rpc() -> None:
         async def close(self) -> None:
             return None
 
-        async def call(self, method: str, params: dict[str, Any] | None = None) -> Any:
+        async def call(
+            self,
+            method: str,
+            params: dict[str, Any] | None = None,
+            *,
+            timeout_s: float = 30.0,
+        ) -> Any:
             calls.append((method, params or {}))
             if method == "thread/create":
                 return {"id": "thr_tui_1"}
