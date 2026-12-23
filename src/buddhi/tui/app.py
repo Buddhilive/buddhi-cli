@@ -64,6 +64,7 @@ class BuddhiTuiApp(App[None]):
         self.commands: list[SlashCommand] = build_command_registry(Path.cwd())
         self._bg_tasks: set[asyncio.Task[Any]] = set()
         self._spinner_timer: Timer | None = None
+        self._closing = False
 
     @property
     def active_thread_id(self) -> str | None:
@@ -110,6 +111,7 @@ class BuddhiTuiApp(App[None]):
         self._spawn(self._connect_daemon())
 
     async def on_unmount(self) -> None:
+        self._closing = True
         if self._spinner_timer is not None:
             self._spinner_timer.stop()
         for task in list(self._bg_tasks):
@@ -117,18 +119,26 @@ class BuddhiTuiApp(App[None]):
         await self.bridge.close()
 
     def _on_spinner_tick(self) -> None:
-        if not self.controller.waiting:
+        if self._closing or not self.controller.waiting:
             return
-        indicator = self.query_one("#waiting-indicator", Static)
-        indicator.update(self.controller.tick_spinner())
+        indicators = self.query("#waiting-indicator")
+        if not indicators:
+            return
+        indicators.first(Static).update(self.controller.tick_spinner())
 
     def _set_waiting(self, waiting: bool, label: str = "Thinking...") -> None:
-        indicator = self.query_one("#waiting-indicator", Static)
+        if not waiting:
+            self.controller.stop_waiting()
+        if self._closing:
+            return
+        indicators = self.query("#waiting-indicator")
+        if not indicators:
+            return
+        indicator = indicators.first(Static)
         if waiting:
             indicator.update(self.controller.start_waiting(label))
             indicator.remove_class("hidden")
         else:
-            self.controller.stop_waiting()
             indicator.update("")
             indicator.add_class("hidden")
 
@@ -178,20 +188,23 @@ class BuddhiTuiApp(App[None]):
 
             def _on_decision(decision: str) -> None:
                 self._spawn(
-                    self.bridge.call(
-                        "approval/respond",
-                        {
-                            "approval_id": approval_id,
-                            "decision": decision,
-                            "turn_id": turn_id,
-                            "call_id": call_id,
-                            "args_hash": args_hash,
-                        },
+                    self._send_approval_response(
+                        approval_id=approval_id,
+                        decision=decision,
+                        turn_id=turn_id,
+                        call_id=call_id,
+                        args_hash=args_hash,
                     )
                 )
+                if not self._closing:
+                    composers = self.query("#composer")
+                    if composers:
+                        composers.first(ComposerInput).focus()
 
-            log.mount(ApprovalView(ev.tool_name, ev.status, ev.text, _on_decision))
+            view = ApprovalView(ev.tool_name, ev.status, ev.text, _on_decision)
+            await log.mount(view)
             log.scroll_end(animate=False)
+            view.focus()
         elif ev.kind == "turn_done":
             self._set_waiting(False)
             log.end_stream()
@@ -218,6 +231,43 @@ class BuddhiTuiApp(App[None]):
             self._spawn(self._send_interrupt(turn_id))
         else:
             log.append_system("Interrupt", "No active turn to interrupt.")
+
+    async def _send_approval_response(
+        self,
+        *,
+        approval_id: str,
+        decision: str,
+        turn_id: Any,
+        call_id: Any,
+        args_hash: Any,
+    ) -> None:
+        try:
+            await self.bridge.call(
+                "approval/respond",
+                {
+                    "approval_id": approval_id,
+                    "decision": decision,
+                    "turn_id": turn_id,
+                    "call_id": call_id,
+                    "args_hash": args_hash,
+                },
+            )
+        except asyncio.CancelledError:
+            raise
+        except TimeoutError:
+            if not self._closing:
+                logs = self.query("#message-log")
+                if logs:
+                    logs.first(MessageLog).append_system(
+                        "Approval error", "Timed out waiting for daemon response."
+                    )
+        except Exception as exc:
+            if not self._closing:
+                logs = self.query("#message-log")
+                if logs:
+                    logs.first(MessageLog).append_system(
+                        "Approval error", str(exc) or type(exc).__name__
+                    )
 
     async def _send_interrupt(self, turn_id: str) -> None:
         try:
@@ -345,7 +395,7 @@ class BuddhiTuiApp(App[None]):
             res = await self.bridge.call(
                 "turn/start",
                 {"thread_id": thread_id, "prompt": text},
-                timeout_s=180.0,
+                timeout_s=330.0,
             )
             if isinstance(res, dict):
                 turn_id = res.get("turn_id")
@@ -359,8 +409,14 @@ class BuddhiTuiApp(App[None]):
                     log.append_assistant(content)
                 else:
                     log.end_stream()
+        except asyncio.CancelledError:
+            raise
+        except TimeoutError:
+            if not self._closing:
+                log.append_system("Error", "Request timed out waiting for the daemon (330s).")
         except Exception as exc:
-            log.append_system("Error", str(exc))
+            if not self._closing:
+                log.append_system("Error", str(exc) or type(exc).__name__)
         finally:
             self._set_waiting(False)
 
@@ -425,7 +481,7 @@ class BuddhiTuiApp(App[None]):
             return
         palette = self.query_one("#palette-list", CommandPalette)
         sug_bar = self.query_one("#suggestions-bar", Static)
-        text = event.text_area.text.strip()
+        text = event.text_area.text.lstrip()
         if text.startswith("/") and " " not in text:
             palette.set_commands(filter_commands(text, self.commands))
             sug_bar.add_class("hidden")

@@ -146,6 +146,13 @@ def create_app(container: AppContainer) -> FastAPI:
         await ws.accept(subprotocol=selected)
         writer_task = asyncio.create_task(container.ws_hub.writer_loop(conn))
         heartbeat_task = asyncio.create_task(container.ws_hub.heartbeat_loop(conn))
+        dispatch_tasks: set[asyncio.Task[None]] = set()
+
+        async def _handle_rpc(req: RpcRequest) -> None:
+            rpc_resp = await container.dispatcher.dispatch(req)
+            if not conn.closed:
+                await container.ws_hub.enqueue(conn, json.dumps(rpc_resp.to_wire()))
+
         try:
             while not conn.closed:
                 message = await ws.receive()
@@ -169,12 +176,17 @@ def create_app(container: AppContainer) -> FastAPI:
                     )
                     await container.ws_hub.enqueue(conn, json.dumps(err.to_wire()))
                     continue
-                rpc_resp = await container.dispatcher.dispatch(rpc_req)
-                await container.ws_hub.enqueue(conn, json.dumps(rpc_resp.to_wire()))
+                task = asyncio.create_task(_handle_rpc(rpc_req))
+                dispatch_tasks.add(task)
+                task.add_done_callback(dispatch_tasks.discard)
         except WebSocketDisconnect:
             pass
         finally:
             await container.ws_hub.disconnect(conn)
+            for task in list(dispatch_tasks):
+                task.cancel()
+            if dispatch_tasks:
+                await asyncio.gather(*dispatch_tasks, return_exceptions=True)
             writer_task.cancel()
             heartbeat_task.cancel()
 

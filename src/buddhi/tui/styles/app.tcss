@@ -69,6 +69,7 @@ Screen {
 }
 
 .approval-inline {
+    height: auto;
     margin: 0 0 1 0;
     padding: 1 2;
     border: tall $warning;

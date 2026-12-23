@@ -146,3 +146,131 @@ async def test_dispatch_prompt_renders_final_text_and_error(isolated_env: dict[s
         assert any("LiteRT connection refused" in r for r in rendered)
         md_sources = [str(getattr(w, "source", getattr(w, "_markdown", ""))) for w in log.children]
         assert any("Hello from Buddhi" in s for s in md_sources)
+
+
+async def test_slash_palette_arrow_keys_tab_and_enter(isolated_env: dict[str, Path]) -> None:
+    from buddhi.tui.widgets.composer import ComposerInput
+
+    app = BuddhiTuiApp()
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        palette = app.query_one("#palette-list", CommandPalette)
+        composer = app.query_one("#composer", ComposerInput)
+
+        await pilot.press("/")
+        await pilot.pause()
+        assert not palette.has_class("hidden")
+        assert palette.highlighted == 0
+
+        await pilot.press("down")
+        await pilot.pause()
+        assert palette.highlighted == 1
+        second = palette.selected_command()
+        assert second is not None
+
+        await pilot.press("up")
+        await pilot.pause()
+        assert palette.highlighted == 0
+
+        await pilot.press("down", "tab")
+        await pilot.pause()
+        assert palette.has_class("hidden")
+        assert composer.text == f"{second.name} "
+
+        # Re-open palette and submit highlighted command with Enter
+        composer.value = ""
+        await pilot.press("/", "down", "enter")
+        await pilot.pause()
+        assert palette.has_class("hidden")
+        assert composer.text == ""
+
+
+async def test_inline_approval_keyboard_focus_and_respond(isolated_env: dict[str, Path]) -> None:
+    from buddhi.tui.widgets.composer import ComposerInput
+
+    calls: list[tuple[str, dict[str, Any] | None]] = []
+
+    class FakeBridge:
+        connected = True
+        on_event = None
+
+        async def connect(self) -> bool:
+            return True
+
+        async def close(self) -> None:
+            return None
+
+        async def call(
+            self,
+            method: str,
+            params: dict[str, Any] | None = None,
+            *,
+            timeout_s: float = 30.0,
+        ) -> Any:
+            calls.append((method, params))
+            return {"ok": True}
+
+    app = BuddhiTuiApp(bridge=FakeBridge())  # type: ignore[arg-type]
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        await app._handle_rpc_event(
+            "approval.requested",
+            {
+                "approval_id": "appr_1",
+                "turn_id": "turn_1",
+                "call_id": "call_1",
+                "tool_name": "write_file",
+                "risk_level": "mutating_workspace",
+                "args_summary": "index.html",
+                "args_hash": "abc123",
+            },
+        )
+        await pilot.pause()
+        assert isinstance(app.focused, ApprovalView)
+
+        await pilot.press("a")
+        await pilot.pause()
+        assert any(
+            method == "approval/respond"
+            and params is not None
+            and params.get("approval_id") == "appr_1"
+            and params.get("decision") == "approved_once"
+            for method, params in calls
+        )
+        assert isinstance(app.focused, ComposerInput)
+
+
+async def test_set_waiting_safe_after_unmount(isolated_env: dict[str, Path]) -> None:
+    app = BuddhiTuiApp()
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        app._set_waiting(True, "Generating response...")
+    # After unmount, teardown guards must prevent NoMatches errors.
+    app._set_waiting(False)
+    app._on_spinner_tick()
+    assert not app.controller.waiting
+
+
+async def test_approval_view_keeps_height_and_risk_label_in_overflowed_log(
+    isolated_env: dict[str, Path],
+) -> None:
+    from textual.widgets import Static
+
+    app = BuddhiTuiApp()
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        log = app.query_one("#message-log", MessageLog)
+        for i in range(30):
+            log.append_assistant(f"Line {i}")
+        view = ApprovalView(
+            "write_file",
+            "mutating_workspace",
+            'write_file ({"path": "index.html", "tags": ["a"]})',
+            lambda _d: None,
+        )
+        await log.mount(view)
+        await pilot.pause()
+        assert view.size.height >= 6
+        statics = list(view.query(Static))
+        assert "[mutating_workspace]" in str(statics[0].render())
+        assert '["a"]' in str(statics[1].render())

@@ -42,6 +42,15 @@ async def serve_stdio(
     if notification_queue is not None:
         pump_task = asyncio.create_task(pump_notifications())
 
+    dispatch_tasks: set[asyncio.Task[None]] = set()
+
+    async def _handle_rpc(req: RpcRequest) -> None:
+        resp = await dispatcher.dispatch(req)
+        # Per JSON-RPC 2.0 / MCP spec, do not emit responses for notifications (id is None)
+        if req.id is None:
+            return
+        await write_frame(resp.to_wire())
+
     try:
         while True:
             line = await loop.run_in_executor(None, sys.stdin.readline)
@@ -63,12 +72,14 @@ async def serve_stdio(
                 )
                 await write_frame(resp.to_wire())
                 continue
-            resp = await dispatcher.dispatch(req)
-            # Per JSON-RPC 2.0 / MCP spec, do not emit responses for notifications (id is None)
-            if req.id is None:
-                continue
-            await write_frame(resp.to_wire())
+            task = asyncio.create_task(_handle_rpc(req))
+            dispatch_tasks.add(task)
+            task.add_done_callback(dispatch_tasks.discard)
     finally:
+        for task in list(dispatch_tasks):
+            task.cancel()
+        if dispatch_tasks:
+            await asyncio.gather(*dispatch_tasks, return_exceptions=True)
         if pump_task is not None:
             pump_task.cancel()
             try:

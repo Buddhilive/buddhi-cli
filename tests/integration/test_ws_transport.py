@@ -83,3 +83,68 @@ def test_config_rejects_non_loopback_host() -> None:
         BuddhiConfig(daemon_host="0.0.0.0")
     with pytest.raises(ValueError, match="Non-loopback"):
         BuddhiConfig(litert_host="::")
+
+
+def test_ws_concurrent_approval_respond_unblocks_turn(isolated_env: dict[str, Path]) -> None:
+    import asyncio
+    import json
+
+    from fastapi.testclient import TestClient
+
+    from buddhi.app_server.server import create_app
+    from buddhi.core.container import AppContainer
+
+    cfg = BuddhiConfig(
+        buddhi_home=isolated_env["buddhi_home"],
+        daemon_host="127.0.0.1",
+        daemon_port=7420,
+    )
+    container = AppContainer(cfg, isolated_env["workspace"])
+    app = create_app(container)
+
+    approval_future: dict[str, asyncio.Future[str]] = {}
+    turn_started = asyncio.Event()
+
+    async def blocked_turn_start(params: dict) -> dict:
+        fut: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+        approval_future["f"] = fut
+        turn_started.set()
+        decision = await asyncio.wait_for(fut, timeout=2.0)
+        return {"status": "completed", "decision": decision}
+
+    async def handle_approval_respond(params: dict) -> dict:
+        await asyncio.wait_for(turn_started.wait(), timeout=2.0)
+        approval_future["f"].set_result(str(params["decision"]))
+        return {"ok": True}
+
+    container.dispatcher.register("turn/start", blocked_turn_start)
+    container.dispatcher.register("approval/respond", handle_approval_respond)
+
+    token = container.auth.local_token
+    with (
+        TestClient(app, base_url="http://127.0.0.1:7420") as client,
+        client.websocket_connect(
+            "/ws",
+            subprotocols=["buddhi.rpc", f"buddhi.session.{token}"],
+            headers={"host": "127.0.0.1:7420"},
+        ) as ws,
+    ):
+        ws.send_text(
+            json.dumps({"jsonrpc": "2.0", "id": 1, "method": "turn/start", "params": {}})
+        )
+        ws.send_text(
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "approval/respond",
+                    "params": {"decision": "approved_once"},
+                }
+            )
+        )
+        responses = {}
+        for _ in range(2):
+            msg = json.loads(ws.receive_text())
+            responses[msg["id"]] = msg
+        assert responses[2]["result"] == {"ok": True}
+        assert responses[1]["result"] == {"status": "completed", "decision": "approved_once"}
