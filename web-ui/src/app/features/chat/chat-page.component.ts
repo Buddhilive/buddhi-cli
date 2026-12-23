@@ -1,128 +1,305 @@
-import { Component, effect, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
+import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import { Router } from '@angular/router';
+import {
+  LucideChevronDown,
+  LucidePanelRightClose,
+  LucidePanelRightOpen,
+  LucideSparkles,
+  LucideTerminal,
+  LucideWrench,
+} from '@lucide/angular';
+import { LkBadge } from '../../components/ui/badge';
+import { LkBubble, LkBubbleContent } from '../../components/ui/bubble';
+import { LkButton } from '../../components/ui/button';
+import {
+  LkCollapsible,
+  LkCollapsibleContent,
+  LkCollapsibleTrigger,
+} from '../../components/ui/collapsible';
+import {
+  LkConversation,
+  LkConversationContent,
+  LkConversationEmptyState,
+  LkConversationScrollButton,
+} from '../../components/ui/conversation';
+import {
+  LkSheet,
+  LkSheetContent,
+  LkSheetDescription,
+  LkSheetHeader,
+  LkSheetTitle,
+} from '../../components/ui/sheet';
+import { LkSpinner } from '../../components/ui/spinner';
+import { LkTabs, LkTabsContent, LkTabsList, LkTabsTrigger } from '../../components/ui/tabs';
 import { RpcClientService } from '../../core/rpc/rpc-client.service';
 import type { TurnItemRecord } from '../../core/rpc/rpc.types';
 import { A11yAnnouncerService } from '../../core/state/a11y-announcer.service';
 import { MarkdownRenderService } from '../../core/state/markdown-render.service';
 import { WorkspaceStoreService } from '../../core/state/workspace-store.service';
-import { LkBadgeComponent } from '../../components/ui/badge.component';
-import { LkButtonComponent } from '../../components/ui/button.component';
-import { LkCardComponent } from '../../components/ui/card.component';
+import { MobileService } from '../../services/mobile.service';
+import { AppHeaderComponent } from '../shell/app-header.component';
+import { ChatGoalRailComponent } from './components/chat-goal-rail.component';
+import { ChatPromptInputComponent } from './components/chat-prompt-input.component';
+import { ChatTracePanelComponent } from './components/chat-trace-panel.component';
+import { ReviewInspectorComponent } from './components/review-inspector.component';
 
-interface ChatMessage {
+interface TimelineMessage {
   id: string;
-  role: 'user' | 'assistant';
+  kind: 'user' | 'assistant' | 'reasoning' | 'tool_call' | 'tool_result';
   text: string;
+  toolName?: string;
+  status?: string;
   streaming?: boolean;
 }
 
 @Component({
   selector: 'app-chat-page',
-  imports: [FormsModule, LkCardComponent, LkButtonComponent, LkBadgeComponent],
+  imports: [
+    LucideChevronDown,
+    LucidePanelRightClose,
+    LucidePanelRightOpen,
+    LucideSparkles,
+    LucideTerminal,
+    LucideWrench,
+    AppHeaderComponent,
+    ChatGoalRailComponent,
+    ChatPromptInputComponent,
+    ChatTracePanelComponent,
+    ReviewInspectorComponent,
+    LkBadge,
+    LkBubble,
+    LkBubbleContent,
+    LkButton,
+    LkCollapsible,
+    LkCollapsibleContent,
+    LkCollapsibleTrigger,
+    LkConversation,
+    LkConversationContent,
+    LkConversationEmptyState,
+    LkConversationScrollButton,
+    LkSheet,
+    LkSheetContent,
+    LkSheetHeader,
+    LkSheetTitle,
+    LkSheetDescription,
+    LkSpinner,
+    LkTabs,
+    LkTabsContent,
+    LkTabsList,
+    LkTabsTrigger,
+  ],
+  host: {
+    class: 'flex h-full min-h-0 flex-1 flex-col bg-background text-foreground',
+  },
   template: `
-    <div class="flex h-full flex-col gap-4">
-      <header class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 class="text-xl font-semibold tracking-tight">Chat Workspace</h1>
-          <p class="text-xs text-[var(--muted-foreground)]">Local LiteRT-LM runtime (Gemma 4 E4B)</p>
-        </div>
-        <div class="flex items-center gap-2">
-          <lk-badge [tone]="rpc.connected() ? 'accent' : 'danger'">
-            {{ rpc.connected() ? 'Daemon connected' : 'Disconnected' }}
-          </lk-badge>
-          <lk-button
-            variant="outline"
-            size="sm"
-            [ariaExpanded]="inspectorOpen()"
-            ariaControls="workspace-inspector"
-            (click)="inspectorOpen.set(!inspectorOpen())"
-          >
-            {{ inspectorOpen() ? 'Hide Inspector' : 'Show Inspector' }}
-          </lk-button>
-        </div>
-      </header>
+    <app-header [pageTitle]="headerTitle()">
+      <button
+        headerActions
+        lkButton
+        type="button"
+        variant="outline"
+        size="sm"
+        class="h-7 gap-1.5 text-xs"
+        [attr.aria-expanded]="inspectorOpen()"
+        aria-controls="workspace-inspector"
+        (click)="inspectorOpen.set(!inspectorOpen())"
+      >
+        @if (inspectorOpen()) {
+          <svg lucidePanelRightClose class="size-3.5" aria-hidden="true" />
+          <span class="hidden sm:inline">Hide Inspector</span>
+        } @else {
+          <svg lucidePanelRightOpen class="size-3.5" aria-hidden="true" />
+          <span class="hidden sm:inline">Inspector</span>
+        }
+      </button>
+    </app-header>
 
-      <div class="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-12">
-        <div class="flex min-h-0 flex-col gap-3" [class.lg:col-span-8]="inspectorOpen()" [class.lg:col-span-12]="!inspectorOpen()">
-          <div
-            role="log"
-            aria-label="Conversation messages"
-            class="flex-1 space-y-3 overflow-y-auto rounded-xl border bg-[var(--card)] p-4"
-          >
-            @if (messages().length === 0) {
-              <p class="text-sm text-[var(--muted-foreground)]">
-                Start a local coding session. Use <code>@file</code> to attach context or <code>/goal</code> to verify tasks.
-              </p>
-            } @else {
-              @for (msg of messages(); track msg.id) {
-                <article class="space-y-1" [attr.aria-busy]="msg.streaming ? 'true' : null">
-                  <div class="text-xs font-semibold text-[var(--primary-text)]">
-                    {{ msg.role === 'user' ? 'You' : 'Buddhi' }}
-                  </div>
-                  @if (msg.role === 'assistant') {
-                    <div class="prose prose-sm max-w-none text-sm" [innerHTML]="md.renderSafe(msg.text)"></div>
-                  } @else {
-                    <div class="whitespace-pre-wrap text-sm">{{ msg.text }}</div>
-                  }
-                </article>
-              }
-            }
+    <div class="flex min-h-0 flex-1 overflow-hidden">
+      <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+        <lk-tabs
+          [value]="activeTab()"
+          (valueChange)="activeTab.set($event)"
+          class="flex min-h-0 flex-1 flex-col gap-0"
+        >
+          <div class="flex shrink-0 items-center justify-between border-b border-border px-4">
+            <lk-tabs-list variant="line" class="h-10" aria-label="Chat workspace views">
+              <button lkTabsTrigger value="chat" class="px-3">Chat</button>
+              <button lkTabsTrigger value="trace" class="gap-1.5 px-3">
+                Trace
+                @if (store.taskTraces().length > 0) {
+                  <span lkBadge variant="secondary" class="px-1.5 text-[10px]">
+                    {{ store.taskTraces().length }}
+                  </span>
+                }
+              </button>
+            </lk-tabs-list>
           </div>
 
-          <form class="flex gap-2" (ngSubmit)="send()">
-            <label for="chat-prompt" class="sr-only">Prompt</label>
-            <textarea
-              id="chat-prompt"
-              name="prompt"
-              [(ngModel)]="promptText"
-              rows="2"
-              placeholder="Ask Buddhi about your workspace..."
-              class="flex-1 rounded-lg border bg-[var(--input)] p-2 text-sm text-[var(--foreground)]"
-            ></textarea>
-            @if (sending()) {
-              <lk-button type="button" variant="destructive" (click)="stopGenerating()">
-                Stop generating
-              </lk-button>
-            } @else {
-              <lk-button type="submit" variant="primary" [disabled]="!promptText.trim()">
-                Send
-              </lk-button>
-            }
-          </form>
-        </div>
+          <lk-tabs-content value="chat" class="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-none">
+            <div role="log" aria-label="Conversation messages" class="flex min-h-0 flex-1 flex-col overflow-hidden">
+              <lk-conversation class="flex-1">
+                <lk-conversation-content class="mx-auto w-full max-w-3xl gap-5 px-4 py-5">
+                  @if (messages().length === 0) {
+                    <lk-conversation-empty-state
+                      class="min-h-64"
+                      title="Start a local coding session"
+                      description="Ask about this workspace, inspect diffs in the Review Inspector, or run /goal for verification-gated tasks."
+                    />
+                  } @else {
+                    @for (msg of messages(); track msg.id) {
+                      @switch (msg.kind) {
+                        @case ('user') {
+                          <div class="flex justify-end">
+                            <lk-bubble variant="secondary" align="end" class="max-w-[85%]">
+                              <lk-bubble-content class="px-3.5 py-2 whitespace-pre-wrap text-sm">
+                                {{ msg.text }}
+                              </lk-bubble-content>
+                            </lk-bubble>
+                          </div>
+                        }
+                        @case ('assistant') {
+                          <article class="space-y-1.5" [attr.aria-busy]="msg.streaming ? 'true' : null">
+                            <div class="flex items-center gap-2 text-xs font-medium text-primary-text">
+                              <span>Buddhi</span>
+                              @if (msg.streaming) {
+                                <lk-spinner class="size-3" ariaLabel="Generating response" />
+                              }
+                            </div>
+                            <div class="buddhi-prose" [innerHTML]="md.renderSafe(msg.text)"></div>
+                          </article>
+                        }
+                        @case ('reasoning') {
+                          <lk-collapsible [open]="false" class="rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs">
+                            <button
+                              lkCollapsibleTrigger
+                              type="button"
+                              class="flex w-full items-center gap-2 text-left font-medium text-muted-foreground hover:text-foreground"
+                            >
+                              <svg lucideSparkles class="size-3.5" aria-hidden="true" />
+                              <span class="flex-1">Reasoning</span>
+                              <svg lucideChevronDown class="size-3.5" aria-hidden="true" />
+                            </button>
+                            <lk-collapsible-content class="mt-2 border-t border-border pt-2 whitespace-pre-wrap text-muted-foreground">
+                              {{ msg.text }}
+                            </lk-collapsible-content>
+                          </lk-collapsible>
+                        }
+                        @case ('tool_call') {
+                          <lk-collapsible [open]="false" class="rounded-lg border border-border bg-card px-3 py-2 text-xs">
+                            <button
+                              lkCollapsibleTrigger
+                              type="button"
+                              class="flex w-full items-center gap-2 text-left font-medium"
+                            >
+                              <svg lucideWrench class="size-3.5 text-primary" aria-hidden="true" />
+                              <span class="font-mono">{{ msg.toolName || 'tool_call' }}</span>
+                              @if (msg.status) {
+                                <span lkBadge variant="outline" class="ml-auto text-[10px]">{{ msg.status }}</span>
+                              }
+                              <svg lucideChevronDown class="size-3.5 text-muted-foreground" aria-hidden="true" />
+                            </button>
+                            <lk-collapsible-content class="mt-2 border-t border-border pt-2">
+                              <pre class="max-h-48 overflow-auto font-mono text-[11px] text-muted-foreground">{{ msg.text }}</pre>
+                            </lk-collapsible-content>
+                          </lk-collapsible>
+                        }
+                        @case ('tool_result') {
+                          <lk-collapsible [open]="false" class="rounded-lg border border-border bg-muted/50 px-3 py-2 text-xs">
+                            <button
+                              lkCollapsibleTrigger
+                              type="button"
+                              class="flex w-full items-center gap-2 text-left font-medium text-muted-foreground"
+                            >
+                              <svg lucideTerminal class="size-3.5" aria-hidden="true" />
+                              <span class="font-mono">{{ msg.toolName || 'tool_result' }}</span>
+                              <span lkBadge variant="secondary" class="ml-auto text-[10px]">result</span>
+                              <svg lucideChevronDown class="size-3.5" aria-hidden="true" />
+                            </button>
+                            <lk-collapsible-content class="mt-2 border-t border-border pt-2">
+                              <pre class="max-h-48 overflow-auto font-mono text-[11px]">{{ msg.text }}</pre>
+                            </lk-collapsible-content>
+                          </lk-collapsible>
+                        }
+                      }
+                    }
+                  }
+                </lk-conversation-content>
+                <lk-conversation-scroll-button />
+              </lk-conversation>
+            </div>
 
-        @if (inspectorOpen()) {
-          <aside id="workspace-inspector" aria-label="Workspace inspector" class="space-y-3 lg:col-span-4">
-            <lk-card heading="Git Diff / Status">
-              <lk-button variant="outline" size="sm" (click)="loadStatus()">Refresh status</lk-button>
-              <pre class="mt-2 max-h-48 overflow-auto rounded bg-[var(--muted)] p-2 text-xs">{{ gitStatusText() || 'Click refresh to inspect workspace status.' }}</pre>
-            </lk-card>
-            <lk-card heading=".agents/ Active Context">
-              <p class="text-xs text-[var(--muted-foreground)]">
-                Skills: {{ store.skills().length }} · Rules: {{ store.rules().length }} · MCP: {{ store.mcpServers().length }}
-              </p>
-            </lk-card>
-          </aside>
-        }
+            <div class="shrink-0 space-y-2 px-4 pt-2">
+              <app-chat-goal-rail />
+            </div>
+
+            <app-chat-prompt-input
+              [sending]="sending()"
+              [usedTokens]="store.activeThread()?.token_usage_total ?? 0"
+              (sendPrompt)="send($event)"
+              (stop)="stopGenerating()"
+              (slashNew)="startNewChat()"
+            />
+          </lk-tabs-content>
+
+          <lk-tabs-content value="trace" class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-none">
+            <app-chat-trace-panel />
+          </lk-tabs-content>
+        </lk-tabs>
       </div>
+
+      @if (!mobile.isMobile() && inspectorOpen()) {
+        <aside id="workspace-inspector" aria-label="Workspace inspector" class="hidden w-80 shrink-0 lg:flex xl:w-96 flex-col">
+          <app-review-inspector class="flex-1" />
+        </aside>
+      }
     </div>
+
+    @if (mobile.isMobile()) {
+      <lk-sheet [open]="inspectorOpen()" (openChange)="inspectorOpen.set($event)">
+        <lk-sheet-content side="right" class="w-[92vw] max-w-md p-0">
+          <lk-sheet-header class="sr-only">
+            <lk-sheet-title>Review Inspector</lk-sheet-title>
+            <lk-sheet-description>Workspace changes, files, terminal, and context.</lk-sheet-description>
+          </lk-sheet-header>
+          <app-review-inspector class="h-full border-l-0" />
+        </lk-sheet-content>
+      </lk-sheet>
+    }
   `,
 })
 export class ChatPageComponent {
+  readonly id = input<string | undefined>(undefined);
+
   protected readonly rpc = inject(RpcClientService);
   protected readonly store = inject(WorkspaceStoreService);
   protected readonly md = inject(MarkdownRenderService);
+  protected readonly mobile = inject(MobileService);
+  private readonly router = inject(Router);
   private readonly announcer = inject(A11yAnnouncerService);
 
-  protected readonly messages = signal<ChatMessage[]>([]);
+  protected readonly activeTab = signal('chat');
+  protected readonly messages = signal<TimelineMessage[]>([]);
   protected readonly sending = signal(false);
   protected readonly inspectorOpen = signal(true);
-  protected readonly gitStatusText = signal('');
   protected readonly activeTurnId = signal<string | null>(null);
-  protected promptText = '';
   private activeAssistantMsgId: string | null = null;
 
+  protected readonly headerTitle = computed(() => {
+    const active = this.store.activeThread();
+    return active?.title || 'Chat Workspace';
+  });
+
   constructor() {
+    effect(() => {
+      const routeId = this.id();
+      if (routeId && routeId !== this.store.activeThreadId()) {
+        this.store.activeThreadId.set(routeId);
+        void this.store.refreshActiveGoal();
+      } else if (!routeId && this.store.activeThreadId() !== null && !this.sending()) {
+        // Keep selected thread if navigated from history without param
+      }
+    });
+
     effect(() => {
       const ev = this.rpc.lastEvent();
       if (!ev || ev.method !== 'item.delta' || !this.activeAssistantMsgId) return;
@@ -134,7 +311,7 @@ export class ChatPageComponent {
       if (!delta) return;
       const targetId = this.activeAssistantMsgId;
       this.messages.update((msgs) =>
-        msgs.map((m) => (m.id === targetId ? { ...m, text: m.text + delta } : m))
+        msgs.map((m) => (m.id === targetId ? { ...m, text: m.text + delta } : m)),
       );
     });
 
@@ -143,6 +320,8 @@ export class ChatPageComponent {
       this.rpc.resyncRequired();
       if (tid && this.rpc.connected() && !this.sending()) {
         void this.loadThreadMessages(tid);
+      } else if (!tid && !this.sending()) {
+        this.messages.set([]);
       }
     });
   }
@@ -152,24 +331,49 @@ export class ChatPageComponent {
       const res = await this.rpc.call<{ items: TurnItemRecord[] }>('thread/get', {
         thread_id: threadId,
       });
-      const loaded: ChatMessage[] = (res.items ?? [])
-        .filter((i) => i.item_type === 'user_message' || i.item_type === 'assistant_message')
-        .map((i) => ({
-          id: i.id,
-          role: i.item_type === 'user_message' ? 'user' : 'assistant',
-          text: i.content_text ?? '',
-        }));
+      const loaded: TimelineMessage[] = [];
+      for (const item of res.items ?? []) {
+        if (item.item_type === 'user_message') {
+          loaded.push({ id: item.id, kind: 'user', text: item.content_text ?? '' });
+        } else if (item.item_type === 'assistant_message') {
+          loaded.push({ id: item.id, kind: 'assistant', text: item.content_text ?? '' });
+        } else if (item.item_type === 'reasoning') {
+          loaded.push({ id: item.id, kind: 'reasoning', text: item.content_text ?? '' });
+        } else if (item.item_type === 'tool_call') {
+          loaded.push({
+            id: item.id,
+            kind: 'tool_call',
+            toolName: item.tool_name ?? undefined,
+            status: item.status,
+            text: item.content_text || JSON.stringify(item.payload ?? {}, null, 2),
+          });
+        } else if (item.item_type === 'tool_result') {
+          loaded.push({
+            id: item.id,
+            kind: 'tool_result',
+            toolName: item.tool_name ?? undefined,
+            status: item.status,
+            text: item.content_text || JSON.stringify(item.payload ?? {}, null, 2),
+          });
+        }
+      }
       this.messages.set(loaded);
     } catch {
       // Ignore if thread is not yet persisted
     }
   }
 
-  protected async send(): Promise<void> {
-    const prompt = this.promptText.trim();
-    if (!prompt) return;
-    this.promptText = '';
-    this.messages.update((m) => [...m, { id: `u-${Date.now()}`, role: 'user', text: prompt }]);
+  protected startNewChat(): void {
+    this.store.activeThreadId.set(null);
+    this.store.activeGoal.set(null);
+    this.store.clearTraces();
+    this.messages.set([]);
+    void this.router.navigate(['/chat']);
+  }
+
+  protected async send(prompt: string): Promise<void> {
+    if (!prompt.trim()) return;
+    this.messages.update((m) => [...m, { id: `u-${Date.now()}`, kind: 'user', text: prompt }]);
     this.sending.set(true);
     this.announcer.announce('Generating response.');
     try {
@@ -181,13 +385,15 @@ export class ChatPageComponent {
         });
         threadId = created.id;
         this.store.activeThreadId.set(threadId);
+        void this.store.refreshThreads();
+        void this.router.navigate(['/chat', threadId], { replaceUrl: true });
       }
       if (this.rpc.connected() && threadId) {
         const assistantId = `a-${Date.now()}`;
         this.activeAssistantMsgId = assistantId;
         this.messages.update((m) => [
           ...m,
-          { id: assistantId, role: 'assistant', text: '', streaming: true },
+          { id: assistantId, kind: 'assistant', text: '', streaming: true },
         ]);
         const res = await this.rpc.call<{ final_text?: string; turn_id?: string }>('turn/start', {
           thread_id: threadId,
@@ -201,16 +407,18 @@ export class ChatPageComponent {
                   text: m.text || res.final_text || '(Completed)',
                   streaming: false,
                 }
-              : m
-          )
+              : m,
+          ),
         );
+        void this.store.refreshThreads();
+        void this.store.refreshActiveGoal();
         this.announcer.announce('Response ready.');
       } else {
         this.messages.update((m) => [
           ...m,
           {
             id: `a-${Date.now()}`,
-            role: 'assistant',
+            kind: 'assistant',
             text: 'Daemon is not connected. Launch via `buddhi web` to authenticate.',
           },
         ]);
@@ -228,11 +436,5 @@ export class ChatPageComponent {
     if (!this.rpc.connected() || !turnId) return;
     await this.rpc.call('turn/interrupt', { turn_id: turnId });
     this.announcer.announce('Generation stopped.');
-  }
-
-  protected async loadStatus(): Promise<void> {
-    if (!this.rpc.connected()) return;
-    const res = await this.rpc.call<{ stdout?: string; stderr?: string }>('git/status');
-    this.gitStatusText.set(res.stdout || res.stderr || 'Clean working tree.');
   }
 }

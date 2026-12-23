@@ -16,7 +16,7 @@ const modelsPage = readFileSync(
   'utf-8',
 );
 const dialogComp = readFileSync(
-  resolve(__dirname, '../components/ui/dialog.component.ts'),
+  resolve(__dirname, '../components/ui/dialog/dialog.ts'),
   'utf-8',
 );
 const appHtml = readFileSync(resolve(__dirname, '../app.html'), 'utf-8');
@@ -42,10 +42,11 @@ describe('Buddhi Parity Fixes (WebUI)', () => {
     expect(RpcClientService.resolveWsUrl('ws://127.0.0.1:7420/ws')).toBe('ws://127.0.0.1:7420/ws');
   });
 
-  it('uses CDK FocusTrap, aria-labelledby, LkSidebarProvider, and LkToaster', () => {
-    expect(dialogComp).toContain('cdkTrapFocus');
+  it('uses native modal dialog, aria-labelledby, LkSidebarProvider, and LkToaster', () => {
+    expect(dialogComp).toContain('<dialog');
+    expect(dialogComp).toContain('syncDialogOpenState');
     expect(dialogComp).toContain('aria-labelledby');
-    expect(appHtml).toContain('<lk-sidebar-provider>');
+    expect(appHtml).toContain('<lk-sidebar-provider');
     expect(appHtml).toContain('<lk-toaster />');
   });
 });

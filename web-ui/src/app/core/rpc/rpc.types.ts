@@ -111,6 +111,38 @@ export interface AgentSkillSummary {
   path: string;
 }
 
+export interface AgentRuleSummary {
+  name: string;
+  scope: string;
+  path: string;
+}
+
+export interface TaskStreamEvent {
+  task_id: string;
+  phase: 'context' | 'reason' | 'tool' | 'verify' | string;
+  token_usage?: number;
+  log_line?: string;
+  timestamp: string;
+}
+
+export interface AutomationRunRecord {
+  id?: string;
+  automation_id?: string;
+  status?: string;
+  started_at?: string;
+  finished_at?: string | null;
+  summary?: string | null;
+  error?: string | null;
+}
+
+export interface DaemonHealthPayload {
+  status?: string;
+  ok?: boolean;
+  uptime_s?: number;
+  draining?: boolean;
+  active_clients?: number;
+}
+
 export interface SystemInfoPayload {
   version: string;
   workspace: string;

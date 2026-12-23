@@ -4,25 +4,31 @@ export const routes: Routes = [
   { path: '', redirectTo: 'chat', pathMatch: 'full' },
   {
     path: 'chat',
-    title: 'Chat | Buddhi',
+    title: 'Chat | BuddhiAI CLI',
+    loadComponent: () =>
+      import('./features/chat/chat-page.component').then((m) => m.ChatPageComponent),
+  },
+  {
+    path: 'chat/:id',
+    title: 'Chat | BuddhiAI CLI',
     loadComponent: () =>
       import('./features/chat/chat-page.component').then((m) => m.ChatPageComponent),
   },
   {
     path: 'history',
-    title: 'History | Buddhi',
+    title: 'History | BuddhiAI CLI',
     loadComponent: () =>
       import('./features/history/history-page.component').then((m) => m.HistoryPageComponent),
   },
   {
     path: 'models',
-    title: 'Models | Buddhi',
+    title: 'Models | BuddhiAI CLI',
     loadComponent: () =>
       import('./features/models/models-page.component').then((m) => m.ModelsPageComponent),
   },
   {
     path: 'customizations',
-    title: 'Customizations | Buddhi',
+    title: 'Customizations | BuddhiAI CLI',
     loadComponent: () =>
       import('./features/customizations/customizations-page.component').then(
         (m) => m.CustomizationsPageComponent,
@@ -30,13 +36,13 @@ export const routes: Routes = [
   },
   {
     path: 'goals',
-    title: 'Goals | Buddhi',
+    title: 'Goals | BuddhiAI CLI',
     loadComponent: () =>
       import('./features/goals/goals-page.component').then((m) => m.GoalsPageComponent),
   },
   {
     path: 'workflows',
-    title: 'Workflows | Buddhi',
+    title: 'Workflows | BuddhiAI CLI',
     loadComponent: () =>
       import('./features/workflows/workflows-page.component').then(
         (m) => m.WorkflowsPageComponent,
@@ -44,7 +50,7 @@ export const routes: Routes = [
   },
   {
     path: 'automations',
-    title: 'Automations | Buddhi',
+    title: 'Automations | BuddhiAI CLI',
     loadComponent: () =>
       import('./features/automations/automations-page.component').then(
         (m) => m.AutomationsPageComponent,
@@ -52,7 +58,7 @@ export const routes: Routes = [
   },
   {
     path: 'approvals',
-    title: 'Approvals | Buddhi',
+    title: 'Approvals | BuddhiAI CLI',
     loadComponent: () =>
       import('./features/approvals/approvals-page.component').then(
         (m) => m.ApprovalsPageComponent,
@@ -60,19 +66,19 @@ export const routes: Routes = [
   },
   {
     path: 'usage',
-    title: 'Usage | Buddhi',
+    title: 'Usage | BuddhiAI CLI',
     loadComponent: () =>
       import('./features/usage/usage-page.component').then((m) => m.UsagePageComponent),
   },
   {
     path: 'settings',
-    title: 'Settings | Buddhi',
+    title: 'Settings | BuddhiAI CLI',
     loadComponent: () =>
       import('./features/settings/settings-page.component').then((m) => m.SettingsPageComponent),
   },
   {
     path: 'system-info',
-    title: 'System Info | Buddhi',
+    title: 'System Info | BuddhiAI CLI',
     loadComponent: () =>
       import('./features/system-info/system-info-page.component').then(
         (m) => m.SystemInfoPageComponent,
