@@ -667,6 +667,34 @@ class CapabilityStore:
         finally:
             conn.close()
 
+    def list_all(
+        self,
+        *,
+        types: list[str] | None = None,
+        include_body: bool = False,
+    ) -> list[CapabilityNode]:
+        """List all capabilities across scopes, including disabled and shadowed rows."""
+        cols = (
+            "seq_id, id, name, type, scope, title, summary, tags_text, "
+            + ("body, " if include_body else "")
+            + "metadata_json, preconditions_json, content_hash, estimated_tokens, "
+            "priority, origin, version, enabled, created_at, updated_at"
+        )
+        sql = f"SELECT {cols} FROM capabilities"
+        params: list[Any] = []
+        if types:
+            t_ph = ",".join("?" for _ in types)
+            sql += f" WHERE type IN ({t_ph})"
+            params.extend(types)
+        sql += " ORDER BY scope, type, name;"
+
+        conn = self._connect()
+        try:
+            rows = conn.execute(sql, params).fetchall()
+            return [_row_to_node(r, include_body=include_body) for r in rows]
+        finally:
+            conn.close()
+
     def fts_search(
         self, query: str, *, candidate_ids: set[str] | None = None, limit: int = 100
     ) -> list[tuple[str, float]]:
@@ -708,6 +736,34 @@ class CapabilityStore:
                 SELECT source_id, target_id, relation, weight, condition_json
                 FROM capability_edges
                 WHERE source_id IN (SELECT value FROM json_each(?));
+                """,
+                (json.dumps(ids),),
+            ).fetchall()
+            return [
+                CapabilityEdge(
+                    source_id=str(r["source_id"]),
+                    target_id=str(r["target_id"]),
+                    relation=r["relation"],
+                    weight=float(r["weight"]),
+                    condition=json.loads(r["condition_json"]) if r["condition_json"] else {},
+                )
+                for r in rows
+            ]
+        finally:
+            conn.close()
+
+    def get_incoming_edges(self, target_ids: Iterable[str]) -> list[CapabilityEdge]:
+        """Return edges pointing into any of `target_ids`."""
+        ids = list(dict.fromkeys(target_ids))
+        if not ids:
+            return []
+        conn = self._connect()
+        try:
+            rows = conn.execute(
+                """
+                SELECT source_id, target_id, relation, weight, condition_json
+                FROM capability_edges
+                WHERE target_id IN (SELECT value FROM json_each(?));
                 """,
                 (json.dumps(ids),),
             ).fetchall()

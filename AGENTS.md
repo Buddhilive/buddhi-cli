@@ -14,4 +14,4 @@ Lean local-first **Unified Capability Subgraph Retrieval & State Gating MCP Serv
 - Global capability DB at `~/.buddhi/capabilities.db` (`WAL`, `FTS5`, `STRICT`, `trusted_schema=OFF`). Per-repo code graph at `<repo>/.buddhi/graphs/tree-graph.db`.
 - Minimal `.agents/` bootstrap installs zero skills or templates: only `.agents/rules/buddhi-mcp.md` (≤ 250 tokens), lean hooks, `mcp_config.json`, and `memory/`.
 - Never ship skills named `plan` or `grill-me`; native Antigravity commands own those names.
-- Zero Pelican, RTK, FastAPI, Textual, WebSockets, or a11y/contrast dependencies.
+- Zero Pelican, RTK, FastAPI, WebSockets, or a11y/contrast dependencies. `textual` is allowed strictly as an optional `[tui]` extra.

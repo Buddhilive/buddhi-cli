@@ -54,9 +54,26 @@ def test_no_sdd_cli_command_and_no_shadowed_native_skills() -> None:
 
 def test_packaging_footprint_drops_v1_extras() -> None:
     pyproject = Path(__file__).resolve().parent.parent.parent / "pyproject.toml"
-    text = pyproject.read_text(encoding="utf-8").lower()
-    for forbidden in ("pelican", "fastapi", "uvicorn", "textual", "websockets", "croniter"):
-        assert forbidden not in text
+    text = pyproject.read_text(encoding="utf-8")
+    lower = text.lower()
+    for forbidden in ("pelican", "fastapi", "uvicorn", "websockets", "croniter"):
+        assert forbidden not in lower
+    try:
+        import tomllib
+    except ModuleNotFoundError:  # pragma: no cover - Python 3.10 fallback
+        import re
+
+        deps_match = re.search(r"dependencies\s*=\s*\[(.*?)\]", text, re.DOTALL)
+        assert deps_match is not None
+        assert "textual" not in deps_match.group(1).lower()
+    else:
+        data = tomllib.loads(text)
+        core_deps = " ".join(data.get("project", {}).get("dependencies", [])).lower()
+        assert "textual" not in core_deps
+        tui_deps = " ".join(
+            data.get("project", {}).get("optional-dependencies", {}).get("tui", [])
+        ).lower()
+        assert "textual" in tui_deps
 
 
 def test_mcp_resources_and_two_phase_flow(

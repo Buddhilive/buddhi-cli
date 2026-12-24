@@ -186,3 +186,21 @@ def cap_validate(global_db: Path | None = typer.Option(None, "--global-db")) -> 
     typer.echo(json.dumps(res, indent=2))
     if not res["ok"]:
         raise typer.Exit(1)
+
+
+@cap_app.command("tui")
+def cap_tui(global_db: Path | None = typer.Option(None, "--global-db")) -> None:
+    """Open the interactive Textual TUI for the capability graph."""
+    try:
+        from buddhi.cli.tui_capabilities import run_capabilities_tui
+    except ImportError as exc:
+        typer.echo(
+            "Textual is not installed. Install with: uv sync --extra tui "
+            "(or pip install 'buddhi-ai[tui]').",
+            err=True,
+        )
+        raise typer.Exit(1) from exc
+
+    store = _open_store(global_db)
+    scope = repo_scope_for(resolve_repo_root())
+    run_capabilities_tui(store, repo_scope=scope)
