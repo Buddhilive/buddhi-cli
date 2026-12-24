@@ -92,6 +92,21 @@ class CodeGraphStore:
             conn.execute("PRAGMA synchronous = NORMAL;")
         return conn
 
+    def _ensure_schema(self, conn: sqlite3.Connection) -> None:
+        node_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(nodes);").fetchall()}
+        if node_cols and "seq_id" not in node_cols:
+            conn.executescript(
+                """
+                DROP TABLE IF EXISTS nodes_fts;
+                DROP TABLE IF EXISTS edges;
+                DROP TABLE IF EXISTS nodes;
+                DROP TABLE IF EXISTS communities;
+                DROP TABLE IF EXISTS meta;
+                """
+            )
+        conn.executescript(CODEGRAPH_SCHEMA_SQL)
+        conn.execute("PRAGMA user_version = 2;")
+
     def replace_all(
         self,
         *,
@@ -101,8 +116,7 @@ class CodeGraphStore:
     ) -> dict[str, int]:
         conn = self._connect()
         try:
-            conn.executescript(CODEGRAPH_SCHEMA_SQL)
-            conn.execute("PRAGMA user_version = 2;")
+            self._ensure_schema(conn)
             conn.execute("BEGIN IMMEDIATE;")
             conn.execute("DELETE FROM edges;")
             conn.execute("DELETE FROM nodes;")

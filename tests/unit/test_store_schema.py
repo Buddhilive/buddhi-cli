@@ -95,3 +95,55 @@ def test_delete_blocked_when_mandatory_dependent_exists(tmp_path: Path) -> None:
         store.delete_capability(a.id)
     assert exc_info.value.code == "has_dependents"
     assert store.delete_capability(a.id, force=True) is True
+
+
+def test_codegraph_rebuilds_legacy_nodes_table_without_seq_id(tmp_path: Path) -> None:
+    import sqlite3
+
+    from buddhi.codegraph.extractor import ExtractedNode
+    from buddhi.codegraph.store import CodeGraphStore
+
+    db_path = tmp_path / "tree-graph.db"
+    conn = sqlite3.connect(db_path)
+    conn.executescript(
+        """
+        CREATE TABLE nodes (
+            id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL,
+            name TEXT NOT NULL
+        );
+        CREATE TABLE edges (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            source_id TEXT NOT NULL,
+            target_id TEXT NOT NULL,
+            kind TEXT NOT NULL
+        );
+        PRAGMA user_version = 2;
+        """
+    )
+    conn.close()
+
+    store = CodeGraphStore(db_path)
+    counts = store.replace_all(
+        root_path=str(tmp_path),
+        nodes=[
+            ExtractedNode(
+                id="sym:alpha",
+                kind="function",
+                name="alpha",
+                qualified_name="pkg.alpha",
+                file_path="pkg/mod.py",
+                language="python",
+                start_line=1,
+                end_line=3,
+                parent_id=None,
+                signature="def alpha() -> None",
+                snippet="def alpha() -> None: pass",
+            )
+        ],
+        edges=[],
+    )
+    assert counts == {"nodes": 1, "edges": 0}
+    hits = store.search_fts("alpha")
+    assert len(hits) == 1
+    assert hits[0]["id"] == "sym:alpha"

@@ -1,12 +1,15 @@
 {
   "mcpServers": {
     "buddhi": {
-      "command": "buddhi-mcp",
+      "command": "C:\\DevDojo\\Buddhi\\buddhi-cli\\.venv\\Scripts\\python.exe",
       "args": [
+        "-m",
+        "buddhi.mcp.server",
         "--root",
-        "C:\\DevDojo\\Buddhi\\buddhi-cli"
-      ],
-      "env": {}
+        "C:\\DevDojo\\Buddhi\\buddhi-cli",
+        "--capabilities-db",
+        "C:\\Users\\Buddhi\\.buddhi\\capabilities.db"
+      ]
     }
   }
 }
