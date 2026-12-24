@@ -1,1 +1,0 @@
-export { LkSkeleton } from './skeleton';

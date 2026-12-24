@@ -1,1 +1,0 @@
-export { LkLabel } from './label';
