@@ -19,6 +19,7 @@ from rich.table import Table
 from rich.text import Text
 
 from buddhi.capabilities.store import CapabilityStore
+from buddhi.cli.ui import render_banner
 from buddhi.codegraph.store import CodeGraphStore
 from buddhi.core.config import BuddhiConfig, load_config
 from buddhi.core.paths import code_graph_db_path, resolve_repo_root
@@ -508,6 +509,8 @@ def _render_rich(repo_root: Path, cfg: BuddhiConfig, checks: list[CheckResult]) 
     console = Console()
     use_unicode = _supports_unicode(console)
     summary = _summarize(checks)
+
+    render_banner(console)
 
     emb_label = (
         f"[green]enabled[/green] ({cfg.litert_model})"

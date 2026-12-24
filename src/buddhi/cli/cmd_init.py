@@ -10,12 +10,16 @@ from pathlib import Path
 from typing import Any
 
 import typer
+from rich.console import Console
 
 from buddhi.capabilities.catalog import BOOTSTRAP_DIR, seed_global_catalog
 from buddhi.capabilities.migrate import migrate_legacy_agents
 from buddhi.capabilities.store import CapabilityStore
+from buddhi.cli.ui import print_init_summary, render_banner
 from buddhi.codegraph.builder import build_code_graph
 from buddhi.core.config import load_config
+
+console = Console()
 
 
 def _append_unique_lines(file_path: Path, lines: list[str]) -> None:
@@ -165,14 +169,17 @@ def init_command(
         typer.echo(json.dumps(out, indent=2))
         return
 
-    typer.echo(
-        f"BuddhiAI v2.0.0 initialized for {repo_root}\n"
-        f"  Global DB: {cfg.capabilities_db} (seeded={seed_stats['seeded']}, "
-        f"skipped={seed_stats['skipped']})\n"
-        f"  Migrated: {len(report.imported)} imported, {len(report.removed)} removed, "
-        f"{len(report.preserved)} preserved, {len(report.skipped_malformed)} malformed skipped"
+    render_banner(console)
+    print_init_summary(
+        root=repo_root,
+        global_db=cfg.capabilities_db,
+        seed_stats=seed_stats,
+        migration_imported=len(report.imported),
+        migration_removed=len(report.removed),
+        migration_preserved=len(report.preserved),
+        migration_malformed=len(report.skipped_malformed),
+        migration_warnings=report.warnings,
+        graph_summary=graph_summary,
+        embeddings_note=out.get("embeddings_note"),
+        console=console,
     )
-    if graph_summary:
-        typer.echo(
-            f"  Code graph: {graph_summary['nodes']} nodes, {graph_summary['edges']} edges"
-        )

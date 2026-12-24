@@ -6,16 +6,26 @@ import json
 from pathlib import Path
 
 import typer
+from rich.console import Console
+from rich.panel import Panel
 
 from buddhi.capabilities.catalog import seed_global_catalog
 from buddhi.capabilities.embeddings import LiteRTLMEmbeddingProvider
 from buddhi.capabilities.migrate import _first_summary_line, _parse_frontmatter
 from buddhi.capabilities.retrieval import CapabilityRetriever
 from buddhi.capabilities.store import CapabilityStore
+from buddhi.cli.ui import (
+    print_capabilities_table,
+    print_capability_search_results,
+    print_status,
+)
 from buddhi.core.config import load_config
 from buddhi.core.models import ExecutionState
 from buddhi.core.paths import repo_scope_for, resolve_repo_root
 from buddhi.core.security import ValidationError
+
+console = Console()
+err_console = Console(stderr=True)
 
 cap_app = typer.Typer(help="Inspect and manage the global capability graph.")
 
@@ -53,8 +63,7 @@ def cap_list(
             )
         )
         return
-    for n in nodes:
-        typer.echo(f"{n.id} ({n.estimated_tokens} tok) — {n.summary}")
+    print_capabilities_table(nodes, console=console)
 
 
 @cap_app.command("search")
@@ -72,7 +81,10 @@ def cap_search(
     payload = CapabilityRetriever(store).discover(
         query, repo_scope=scope, state=state, top_k=top_k
     )
-    typer.echo(json.dumps(payload, indent=2) if as_json else json.dumps(payload["results"], indent=2))
+    if as_json:
+        typer.echo(json.dumps(payload, indent=2))
+        return
+    print_capability_search_results(query, payload["results"], console=console)
 
 
 @cap_app.command("show")
@@ -93,7 +105,31 @@ def cap_show(
     bundle = CapabilityRetriever(store).load_subgraph(
         [resolved_id], max_depth=depth, token_budget=budget
     )
-    typer.echo(json.dumps(bundle.to_dict(), indent=2) if as_json else json.dumps(bundle.to_dict(), indent=2))
+    bundle_dict = bundle.to_dict()
+    if as_json:
+        typer.echo(json.dumps(bundle_dict, indent=2))
+        return
+    nodes = bundle_dict.get("nodes", [])
+    edges = bundle_dict.get("edges", [])
+    lines = [
+        f"[bold]Root:[/bold] [cyan]{resolved_id}[/cyan]",
+        f"[bold]Nodes:[/bold] {len(nodes)}  [bold]Edges:[/bold] {len(edges)}  "
+        f"[bold]Est. tokens:[/bold] {bundle_dict.get('estimated_tokens', 0)}",
+    ]
+    for node in nodes:
+        lines.append(
+            f"\n[bold cyan]{node.get('id', '')}[/bold cyan] "
+            f"[dim]({node.get('est_tokens', node.get('estimated_tokens', 0))} tok)[/dim]\n"
+            f"{node.get('summary', '')}"
+        )
+    console.print(
+        Panel(
+            "\n".join(lines),
+            title=f"[bold cyan]Capability Subgraph: {cap_id}[/bold cyan]",
+            border_style="cyan",
+            padding=(0, 1),
+        )
+    )
 
 
 @cap_app.command("add")
@@ -106,7 +142,7 @@ def cap_add(
     store = _open_store(global_db)
     md_file = (path / "SKILL.md") if path.is_dir() else path
     if not md_file.is_file():
-        typer.echo(f"Error: file not found: {md_file}", err=True)
+        print_status(f"File not found: [cyan]{md_file}[/cyan]", status="error", console=err_console)
         raise typer.Exit(1)
     raw = md_file.read_text(encoding="utf-8")
     meta, body = _parse_frontmatter(raw)
@@ -126,9 +162,15 @@ def cap_add(
             origin="user",
         )
     except ValidationError as exc:
-        typer.echo(f"Validation error ({exc.code}): {exc.message}", err=True)
+        print_status(
+            f"Validation error ({exc.code}): {exc.message}", status="error", console=err_console
+        )
         raise typer.Exit(1) from exc
-    typer.echo(f"Added {node.id} ({node.estimated_tokens} tok)")
+    print_status(
+        f"Added [cyan]{node.id}[/cyan] [dim]({node.estimated_tokens} tok)[/dim]",
+        status="ok",
+        console=console,
+    )
 
 
 @cap_app.command("remove")
@@ -141,9 +183,13 @@ def cap_remove(
     try:
         removed = store.delete_capability(cap_id, force=force)
     except ValidationError as exc:
-        typer.echo(f"Error ({exc.code}): {exc.message}", err=True)
+        print_status(f"Error ({exc.code}): {exc.message}", status="error", console=err_console)
         raise typer.Exit(1) from exc
-    typer.echo(f"Removed: {removed} ({cap_id})")
+    print_status(
+        f"Removed: [bold]{removed}[/bold] [dim]({cap_id})[/dim]",
+        status="ok" if removed else "warn",
+        console=console,
+    )
 
 
 @cap_app.command("reindex")
@@ -165,24 +211,37 @@ def cap_reindex(
         for node in store.list_effective(include_body=False):
             vec, err = provider.embed_document(node.title, f"{node.summary}\n{' '.join(node.tags)}")
             if vec is None:
-                typer.echo(f"Embedding skipped: {err}", err=True)
+                print_status(f"Embedding skipped: {err}", status="warn", console=err_console)
                 break
             store.put_embedding(node.id, provider.model, node.content_hash, vec)
             embedded += 1
-    typer.echo(f"FTS5 rebuilt. Embeddings updated: {embedded}")
+    print_status(
+        f"FTS5 index rebuilt. Embeddings updated: [green]{embedded}[/green]",
+        status="ok",
+        console=console,
+    )
 
 
 @cap_app.command("seed")
 def cap_seed(global_db: Path | None = typer.Option(None, "--global-db")) -> None:
     store = _open_store(global_db)
     res = seed_global_catalog(store)
-    typer.echo(json.dumps(res))
+    print_status(
+        f"Catalog seeded: [green]{res.get('seeded', 0)}[/green] added, "
+        f"[dim]{res.get('skipped', 0)} skipped[/dim]",
+        status="ok",
+        console=console,
+    )
 
 
 @cap_app.command("validate")
 def cap_validate(global_db: Path | None = typer.Option(None, "--global-db")) -> None:
     store = _open_store(global_db)
     res = store.validate_integrity()
+    if res["ok"]:
+        print_status("Capability DB integrity OK", status="ok", console=console)
+    else:
+        print_status("Capability DB integrity FAILED", status="error", console=err_console)
     typer.echo(json.dumps(res, indent=2))
     if not res["ok"]:
         raise typer.Exit(1)

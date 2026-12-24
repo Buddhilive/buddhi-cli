@@ -6,9 +6,13 @@ import json
 from pathlib import Path
 
 import typer
+from rich.console import Console
 
+from buddhi.cli.ui import print_generate_summary, render_banner
 from buddhi.codegraph.builder import build_code_graph
 from buddhi.core.paths import resolve_repo_root
+
+console = Console()
 
 
 def generate_command(
@@ -21,8 +25,5 @@ def generate_command(
     if as_json:
         typer.echo(json.dumps(summary, indent=2))
         return
-    typer.echo(
-        f"Indexed {summary['files_parsed']} file(s) -> "
-        f"{summary['nodes']} node(s), {summary['edges']} edge(s)\n"
-        f"DB: {summary['db_path']}"
-    )
+    render_banner(console)
+    print_generate_summary(summary, console=console)

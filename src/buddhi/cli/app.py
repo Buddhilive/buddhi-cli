@@ -24,6 +24,29 @@ app.command("tui")(cap_tui)
 app.add_typer(cap_app, name="capabilities")
 
 
+def version_callback(value: bool) -> None:
+    """Print banner and version then exit eagerly."""
+    if value:
+        from buddhi.cli.ui import print_banner
+
+        print_banner()
+        raise typer.Exit()
+
+
+@app.callback()
+def _root_callback(
+    version: bool = typer.Option(
+        False,
+        "--version",
+        "-V",
+        help="Show BuddhiAI CLI version and banner, then exit.",
+        callback=version_callback,
+        is_eager=True,
+    ),
+) -> None:
+    """BuddhiAI CLI v2.0.0 — Unified Capability Subgraph Retrieval & State Gating."""
+
+
 def main() -> None:
     app()
 
