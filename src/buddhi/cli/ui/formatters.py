@@ -172,9 +172,11 @@ def print_generate_summary(
     table.add_column("Metric", style="bold", min_width=16)
     table.add_column("Value", style="green")
 
+    table.add_row("Mode", str(summary.get("mode", "full")))
     table.add_row("Files Indexed", f"{int(summary.get('files_parsed', 0)):,}")
     table.add_row("Nodes", f"{int(summary.get('nodes', 0)):,}")
     table.add_row("Edges", f"{int(summary.get('edges', 0)):,}")
+    table.add_row("Communities", f"{int(summary.get('communities', 0)):,}")
     table.add_row("Database", str(summary.get("db_path", "")))
 
     target.print(table)

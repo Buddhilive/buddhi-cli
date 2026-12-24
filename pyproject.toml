@@ -16,9 +16,7 @@ dependencies = [
     "pathspec>=0.12.0",
     "rich>=13.9.0",
     "tree-sitter>=0.24.0",
-    "tree-sitter-python>=0.23.0",
-    "tree-sitter-javascript>=0.23.0",
-    "tree-sitter-typescript>=0.23.0",
+    "tree-sitter-language-pack>=0.6.0",
     "igraph>=0.11.0",
 ]
 

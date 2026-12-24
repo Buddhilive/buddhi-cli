@@ -18,10 +18,18 @@ console = Console()
 def generate_command(
     path: Path | None = typer.Argument(None, help="Repository root (defaults to cwd)."),
     as_json: bool = typer.Option(False, "--json", help="Emit JSON summary."),
+    full: bool = typer.Option(False, "--full", help="Force full rebuild instead of incremental."),
+    no_git_history: bool = typer.Option(
+        False, "--no-git-history", help="Skip bounded git co-change mining."
+    ),
 ) -> None:
-    """Build or refresh the lean per-repo code graph (`tree-graph.db`)."""
+    """Build or incrementally refresh the per-repo code graph (`tree-graph.db`)."""
     repo_root = resolve_repo_root(path)
-    summary = build_code_graph(repo_root)
+    summary = build_code_graph(
+        repo_root,
+        incremental=not full,
+        include_git_history=not no_git_history,
+    )
     if as_json:
         typer.echo(json.dumps(summary, indent=2))
         return

@@ -143,7 +143,8 @@ def test_codegraph_rebuilds_legacy_nodes_table_without_seq_id(tmp_path: Path) ->
         ],
         edges=[],
     )
-    assert counts == {"nodes": 1, "edges": 0}
+    assert counts["nodes"] == 1
+    assert counts["edges"] == 0
     hits = store.search_fts("alpha")
     assert len(hits) == 1
     assert hits[0]["id"] == "sym:alpha"

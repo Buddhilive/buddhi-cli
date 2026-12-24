@@ -205,12 +205,38 @@ def buddhi_upsert_capability(
 def buddhi_graph(
     action: str = "stats",
     top_n: int = 10,
+    start: str | None = None,
+    target: str | None = None,
+    node_kinds: list[str] | None = None,
+    edge_kinds: list[str] | None = None,
+    max_depth: int = 3,
+    min_confidence: float = 0.5,
+    direction: str = "out",
+    token_budget: int = 1200,
+    base_ref: str | None = None,
+    incremental: bool = True,
+    project: str | None = None,
     cwd: str | None = None,
 ) -> str:
-    """Query the lean per-repo code graph (`stats`, `god_nodes`)."""
+    """Query or manage the per-repo code graph.
+
+    Actions: `stats`, `god_nodes`, `schema`, `architecture`, `traverse_bfs`,
+    `trace_call_path`, `detect_changes`, `index`, `status`, `list_projects`, `delete_project`.
+    """
     return exec_buddhi_graph(
         action=action,
         top_n=top_n,
+        start=start,
+        target=target,
+        node_kinds=node_kinds,
+        edge_kinds=edge_kinds,
+        max_depth=max_depth,
+        min_confidence=min_confidence,
+        direction=direction,
+        token_budget=token_budget,
+        base_ref=base_ref,
+        incremental=incremental,
+        project=project,
         cwd=cwd or _active_root(),
         db_path=_STATE["db_path"],
     )
@@ -220,12 +246,22 @@ def buddhi_graph(
 def buddhi_search(
     query: str,
     top_n: int = 5,
+    mode: str = "graph",
+    k_hops: int = 2,
+    min_confidence: float = 0.5,
+    token_budget: int = 1200,
+    node_kinds: list[str] | None = None,
     cwd: str | None = None,
 ) -> str:
-    """Search symbols, signatures, and file paths in the lean per-repo code graph."""
+    """Search via lexically anchored k-hop expansion (`mode='graph'`) or text fallback (`mode='text'`)."""
     return exec_buddhi_search(
         query=query,
         top_n=top_n,
+        mode=mode,
+        k_hops=k_hops,
+        min_confidence=min_confidence,
+        token_budget=token_budget,
+        node_kinds=node_kinds,
         cwd=cwd or _active_root(),
         db_path=_STATE["db_path"],
     )

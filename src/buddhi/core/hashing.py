@@ -17,6 +17,11 @@ def sha256_text(text: str) -> str:
     return sha256_bytes(normalized.encode("utf-8"))
 
 
+def blake2b_bytes(data: bytes, *, digest_size: int = 16) -> str:
+    """Return fast lowercase BLAKE2b hex digest for raw bytes."""
+    return hashlib.blake2b(data, digest_size=digest_size).hexdigest()
+
+
 def utc_now_iso() -> str:
     """Return compact UTC ISO-8601 timestamp."""
     return datetime.now(timezone.utc).isoformat(timespec="seconds")

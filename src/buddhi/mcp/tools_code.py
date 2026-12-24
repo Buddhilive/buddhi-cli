@@ -7,17 +7,33 @@ import time
 from pathlib import Path
 
 from buddhi.codegraph.analyze import run_graph_action
+from buddhi.codegraph.builder import ensure_fresh_graph
 from buddhi.codegraph.search import search_code
 from buddhi.codegraph.store import CodeGraphStore
 from buddhi.core.paths import code_graph_db_path, compute_repo_id, resolve_repo_root
 from buddhi.memory.store import MemoryStore
 from buddhi.metrics import record_event
 
+_NO_AUTO_REFRESH_ACTIONS: frozenset[str] = frozenset(
+    {"index", "status", "list_projects", "delete_project"}
+)
+
 
 def exec_buddhi_graph(
     *,
     action: str = "stats",
     top_n: int = 10,
+    start: str | None = None,
+    target: str | None = None,
+    node_kinds: list[str] | None = None,
+    edge_kinds: list[str] | None = None,
+    max_depth: int = 3,
+    min_confidence: float = 0.5,
+    direction: str = "out",
+    token_budget: int = 1200,
+    base_ref: str | None = None,
+    incremental: bool = True,
+    project: str | None = None,
     cwd: str | None = None,
     db_path: Path | None = None,
 ) -> str:
@@ -25,7 +41,32 @@ def exec_buddhi_graph(
     repo_root = resolve_repo_root(cwd)
     repo_id = compute_repo_id(repo_root)
     target_db = db_path or code_graph_db_path(repo_root)
-    res = run_graph_action(target_db, action, top_n=top_n)
+
+    freshness: dict[str, object] | None = None
+    if action not in _NO_AUTO_REFRESH_ACTIONS:
+        freshness = ensure_fresh_graph(repo_root, db_path=target_db)
+
+    res = run_graph_action(
+        target_db,
+        action,
+        top_n=top_n,
+        repo_root=repo_root,
+        start=start,
+        target=target,
+        node_kinds=node_kinds,
+        edge_kinds=edge_kinds,
+        max_depth=max_depth,
+        min_confidence=min_confidence,
+        direction=direction,
+        token_budget=token_budget,
+        base_ref=base_ref,
+        incremental=incremental,
+        project=project,
+    )
+    if freshness and freshness.get("stale"):
+        res["stale"] = True
+        res["stale_message"] = freshness.get("message")
+
     is_err = isinstance(res, dict) and "error" in res
     record_event(
         source="mcp",
@@ -42,6 +83,11 @@ def exec_buddhi_search(
     *,
     query: str,
     top_n: int = 5,
+    mode: str = "graph",
+    k_hops: int = 2,
+    min_confidence: float = 0.5,
+    token_budget: int = 1200,
+    node_kinds: list[str] | None = None,
     cwd: str | None = None,
     db_path: Path | None = None,
 ) -> str:
@@ -49,7 +95,26 @@ def exec_buddhi_search(
     repo_root = resolve_repo_root(cwd)
     repo_id = compute_repo_id(repo_root)
     target_db = db_path or code_graph_db_path(repo_root)
-    res = search_code(target_db, query, top_n=top_n)
+
+    freshness: dict[str, object] | None = None
+    if mode != "text":
+        freshness = ensure_fresh_graph(repo_root, db_path=target_db)
+
+    res = search_code(
+        target_db,
+        query,
+        top_n=top_n,
+        mode=mode,
+        k_hops=k_hops,
+        min_confidence=min_confidence,
+        token_budget=token_budget,
+        node_kinds=node_kinds,
+        repo_root=repo_root,
+    )
+    if freshness and freshness.get("stale"):
+        res["stale"] = True
+        res["stale_message"] = freshness.get("message")
+
     count = len(res.get("results", [])) if isinstance(res, dict) else 0
     is_err = isinstance(res, dict) and "error" in res
     record_event(
