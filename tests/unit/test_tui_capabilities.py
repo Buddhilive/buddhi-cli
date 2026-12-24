@@ -81,9 +81,10 @@ def test_cli_tui_missing_textual_hint(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(builtins, "__import__", _fake_import)
     runner = CliRunner()
-    result = runner.invoke(cli_app, ["capabilities", "tui"])
-    assert result.exit_code == 1
-    assert "Textual is not installed" in result.output
+    for args in (["tui"], ["capabilities", "tui"]):
+        result = runner.invoke(cli_app, args)
+        assert result.exit_code == 1
+        assert "Textual is not installed" in result.output
 
 
 @pytest.mark.asyncio

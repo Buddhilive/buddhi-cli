@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import typer
 
-from buddhi.cli.cmd_capabilities import cap_app
+from buddhi.cli.cmd_capabilities import cap_app, cap_tui
 from buddhi.cli.cmd_doctor import doctor_command
 from buddhi.cli.cmd_generate import generate_command
 from buddhi.cli.cmd_init import init_command
@@ -20,6 +20,7 @@ app.command("init")(init_command)
 app.command("generate")(generate_command)
 app.command("doctor")(doctor_command)
 app.command("mcp")(mcp_command)
+app.command("tui")(cap_tui)
 app.add_typer(cap_app, name="capabilities")
 
 
