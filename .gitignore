@@ -39,16 +39,6 @@ coverage.xml
 temp/
 /temp/
 
-# MacOS
+# OS
 .DS_Store
-
-
-# Buddhi RTK logs & ledgers
-.buddhi/rtk/raw/
-.buddhi/rtk/runs.jsonl
-
-# Multi-surface frontend & desktop build artifacts
-node_modules/
-.angular/
-desktop/src-tauri/target/
-desktop/src-tauri/gen/
+Thumbs.db
