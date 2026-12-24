@@ -20,7 +20,7 @@ from buddhi.core.security import (
 
 
 def render_capability_index(store: CapabilityStore, repo_root: str) -> str:
-    """Render compact JSON index of visible capabilities for active repo scope."""
+    """Render compact JSON index of visible capabilities and phase entrypoints."""
     scope = repo_scope_for(resolve_repo_root(repo_root))
     nodes = store.list_effective(repo_scope=scope, include_body=False)
     items = [
@@ -35,7 +35,26 @@ def render_capability_index(store: CapabilityStore, repo_root: str) -> str:
         }
         for n in nodes
     ]
-    return json.dumps({"repo_scope": scope, "count": len(items), "capabilities": items}, indent=2)
+    present = {n.id for n in nodes}
+    phase_map = {
+        "plan": ["global:workflow:plan-support"],
+        "grill": ["global:workflow:grill-me-support"],
+        "build": ["global:skill:debug", "global:skill:refactor-clean"],
+        "verify": ["global:skill:verify", "global:skill:write-tests"],
+        "review": ["global:skill:review", "global:skill:code-review"],
+    }
+    phase_entrypoints = {
+        phase: [cid for cid in ids if cid in present] for phase, ids in phase_map.items()
+    }
+    return json.dumps(
+        {
+            "repo_scope": scope,
+            "count": len(items),
+            "phase_entrypoints": phase_entrypoints,
+            "capabilities": items,
+        },
+        indent=2,
+    )
 
 
 def render_capability_markdown(

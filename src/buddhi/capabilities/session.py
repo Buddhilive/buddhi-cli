@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from buddhi.capabilities.store import CapabilityStore
+from buddhi.core.config import normalize_phase
 from buddhi.core.models import ExecutionState
 
 
 class SessionTracker:
-    """Tracks active repo, SDD phase, touched files, loaded capabilities, and outcomes."""
+    """Tracks active repo, workflow phase, touched files, loaded capabilities, and outcomes."""
 
     def __init__(self, store: CapabilityStore, session_id: str = "default") -> None:
         self.store = store
@@ -37,7 +38,7 @@ class SessionTracker:
         if repo_id is not None:
             state.repo_id = repo_id
         if phase is not None:
-            state.phase = phase.strip().lower() or None
+            state.phase = normalize_phase(phase)
         if active_files is not None:
             state.active_files = [f.replace("\\", "/") for f in active_files]
         if loaded_ids is not None:

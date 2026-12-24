@@ -92,7 +92,10 @@ def buddhi_discover_capabilities(
     include_gated: bool = False,
     cwd: str | None = None,
 ) -> str:
-    """Phase 1: discover compact, state-gated capability summaries via FTS5 + wRRF + DTDR."""
+    """Phase 1: discover compact, state-gated capability summaries via FTS5 + wRRF + DTDR.
+
+    Call at the start of a task, or on `/plan` (`phase="plan"`) or `/grill-me` (`phase="grill"`).
+    """
     store, tracker, emb = _ensure_store()
     return exec_discover_capabilities(
         store,
@@ -142,7 +145,10 @@ def buddhi_set_state(
     reset: bool = False,
     cwd: str | None = None,
 ) -> str:
-    """Update active ExecutionState and return newly unlocked dependent capability hints."""
+    """Update active ExecutionState phase (`plan`, `grill`, `build`, `verify`, `review`) and return unlocked hints.
+
+    Command aliases such as `grill-me` are normalized automatically.
+    """
     store, tracker, _ = _ensure_store()
     return exec_set_state(
         store,

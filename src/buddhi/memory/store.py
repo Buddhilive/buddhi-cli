@@ -17,7 +17,6 @@ KIND_FOLDERS: dict[str, str] = {
     "preference": "preferences",
     "feedback": "feedback",
     "learning": "learnings",
-    "sdd": "sdd",
 }
 
 

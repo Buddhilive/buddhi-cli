@@ -11,7 +11,6 @@ MEMORY_KINDS: tuple[str, ...] = (
     "preference",
     "feedback",
     "learning",
-    "sdd",
 )
 
 

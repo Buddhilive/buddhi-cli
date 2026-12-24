@@ -13,6 +13,7 @@ from buddhi.core.config import (
     DEFAULT_DISCOVERY_BUDGET,
     DEFAULT_DISCOVERY_TOP_K,
     DEFAULT_LOAD_BUDGET,
+    normalize_phase,
 )
 from buddhi.core.models import CapabilityEdge, StatePreconditions
 from buddhi.core.paths import compute_repo_id, repo_scope_for, resolve_repo_root
@@ -38,7 +39,7 @@ def exec_discover_capabilities(
     repo_scope = repo_scope_for(repo_root)
     state = tracker.get(repo_id=compute_repo_id(repo_root))
     if phase is not None:
-        state.phase = phase.strip().lower() or None
+        state.phase = normalize_phase(phase)
     if active_files is not None:
         state.active_files = [f.replace("\\", "/") for f in active_files]
 

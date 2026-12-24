@@ -5,6 +5,7 @@ from __future__ import annotations
 import fnmatch
 from pathlib import PurePosixPath
 
+from buddhi.core.config import normalize_phase
 from buddhi.core.models import CapabilityNode, ExecutionState
 
 
@@ -28,15 +29,15 @@ def evaluate_state_gate(
     Returns `(passed, gate_reason)`. `gate_reason` is None when passed.
     """
     pre = node.preconditions
-    active_phase = state.phase.strip().lower() if state.phase else None
+    active_phase = normalize_phase(state.phase)
 
     if pre.required_phases:
-        req = {p.strip().lower() for p in pre.required_phases}
+        req = {p for p in (normalize_phase(x) for x in pre.required_phases) if p is not None}
         if active_phase is None or active_phase not in req:
             return False, f"requires phase in {sorted(req)} (active: {active_phase or 'none'})"
 
     if pre.excluded_phases and active_phase is not None:
-        excl = {p.strip().lower() for p in pre.excluded_phases}
+        excl = {p for p in (normalize_phase(x) for x in pre.excluded_phases) if p is not None}
         if active_phase in excl:
             return False, f"excluded in phase {active_phase!r}"
 

@@ -5,8 +5,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from buddhi.capabilities.catalog import load_catalog_manifest
 from buddhi.capabilities.session import SessionTracker
 from buddhi.capabilities.store import CapabilityStore
+from buddhi.cli.app import app
+from buddhi.core.config import RESERVED_NATIVE_COMMANDS
 from buddhi.mcp.resources import (
     render_capability_index,
     render_capability_markdown,
@@ -39,6 +42,16 @@ def test_mcp_tool_registry_is_lean_v2() -> None:
     assert "verify_a11y" not in tool_names
 
 
+def test_no_sdd_cli_command_and_no_shadowed_native_skills() -> None:
+    group_names = {g.name for g in app.registered_groups}
+    assert "sdd" not in group_names
+
+    manifest = load_catalog_manifest()
+    for cap in manifest.get("capabilities", []):
+        if cap.get("type") == "skill":
+            assert cap.get("name") not in RESERVED_NATIVE_COMMANDS
+
+
 def test_packaging_footprint_drops_v1_extras() -> None:
     pyproject = Path(__file__).resolve().parent.parent.parent / "pyproject.toml"
     text = pyproject.read_text(encoding="utf-8").lower()
@@ -52,7 +65,6 @@ def test_mcp_resources_and_two_phase_flow(
     tracker = SessionTracker(seeded_store)
     repo = str(tmp_path)
 
-    # Upsert repo skill with embedded resource
     up = json.loads(
         exec_upsert_capability(
             seeded_store,
@@ -68,18 +80,21 @@ def test_mcp_resources_and_two_phase_flow(
     )
     assert up["status"] == "ok"
 
-    # Dynamic resources render from SQLite
     idx = json.loads(render_capability_index(seeded_store, repo))
     assert idx["count"] >= 70
+    assert idx["phase_entrypoints"]["plan"] == ["global:workflow:plan-support"]
+    assert idx["phase_entrypoints"]["grill"] == ["global:workflow:grill-me-support"]
+
     md = render_capability_markdown(seeded_store, "skill", "custom-ops", repo)
     assert "Follow runbook steps." in md and "refs/checklist.md" in md
-    embedded = render_capability_resource(seeded_store, "skill", "custom-ops", "refs/checklist.md", repo)
+    embedded = render_capability_resource(
+        seeded_store, "skill", "custom-ops", "refs/checklist.md", repo
+    )
     assert "check metrics" in embedded
 
-    # Two-phase discovery -> state -> load
-    st = json.loads(exec_set_state(seeded_store, tracker, phase="review", cwd=repo))
-    assert st["state"]["phase"] == "review"
-    assert json.loads(render_current_state(tracker, repo))["phase"] == "review"
+    st = json.loads(exec_set_state(seeded_store, tracker, phase="grill-me", cwd=repo))
+    assert st["state"]["phase"] == "grill"
+    assert json.loads(render_current_state(tracker, repo))["phase"] == "grill"
 
     disc = json.loads(
         exec_discover_capabilities(seeded_store, tracker, None, intent="custom operations", cwd=repo)

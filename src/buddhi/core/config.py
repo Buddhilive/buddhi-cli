@@ -22,8 +22,8 @@ DEFAULT_DISCOVERY_TOP_K = 8
 DEFAULT_DISCOVERY_BUDGET = 800
 DEFAULT_LOAD_BUDGET = 4000
 
-# Immutable SDD slash-command skills kept on disk in `.agents/skills/`
-SDD_SKILLS: frozenset[str] = frozenset(
+# Legacy SDD skills purged by the migrator only when file hash matches bundled copy
+LEGACY_SDD_SKILLS: frozenset[str] = frozenset(
     {
         "specify",
         "spec-plan",
@@ -35,6 +35,46 @@ SDD_SKILLS: frozenset[str] = frozenset(
         "handoff-spec",
     }
 )
+
+# Legacy SDD templates purged by the migrator only when file hash matches bundled copy
+LEGACY_SDD_TEMPLATES: frozenset[str] = frozenset(
+    {
+        "agents-template.md",
+        "checklist-template.md",
+        "plan-template.md",
+        "spec-template.md",
+        "tasks-template.md",
+    }
+)
+
+# Native Google Antigravity slash commands that Buddhi must never shadow as skills
+RESERVED_NATIVE_COMMANDS: frozenset[str] = frozenset({"plan", "grill-me"})
+
+# Canonical workflow phases aligned with Antigravity built-in Plan & Grill-me flows
+CANONICAL_PHASES: tuple[str, ...] = ("plan", "grill", "build", "verify", "review")
+
+# Compatibility aliases (including one-release mapping for legacy SDD phase names)
+PHASE_ALIASES: dict[str, str] = {
+    "grill-me": "grill",
+    "grillme": "grill",
+    "specify": "plan",
+    "spec-plan": "plan",
+    "spec-tasks": "plan",
+    "tasks": "plan",
+    "implement": "build",
+    "close": "review",
+    "close-spec": "review",
+}
+
+
+def normalize_phase(phase: str | None) -> str | None:
+    """Normalize a phase string or command name to canonical Antigravity phase vocabulary."""
+    if phase is None:
+        return None
+    cleaned = phase.strip().lower().lstrip("/")
+    if not cleaned:
+        return None
+    return PHASE_ALIASES.get(cleaned, cleaned)
 
 # Default LiteRT-LM Serve embedding settings (user-run local server)
 DEFAULT_LITERT_BASE_URL = "http://127.0.0.1:8080"

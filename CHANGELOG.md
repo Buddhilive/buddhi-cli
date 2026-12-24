@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (Breaking)
+- **Removed SDD workflow & pivoted to Google Antigravity native `/plan` and `/grill-me` support**:
+  - Removed `buddhi sdd` CLI commands, `src/buddhi/sdd/`, the 6 SDD-only skills (`specify`, `spec-plan`, `spec-tasks`, `implement`, `close-spec`, `handoff-spec`), and legacy SDD templates.
+  - Kept `review` and `verify` as general graph-hosted skills (no longer pinned on disk).
+  - Replaced SDD phases with canonical Antigravity phases (`plan`, `grill`, `build`, `verify`, `review`), retaining one-release legacy aliases (`specify -> plan`, `implement -> build`, `grill-me -> grill`).
+  - Added graph workflows `plan-support` and `grill-me-support`, plus lean skills `plan-checklist` and `grill-interview-prompts`, and `phase_entrypoints` in `buddhi://capabilities/index`.
+  - `buddhi init` now installs zero skills or templates on disk—only the single always-on master rule `.agents/rules/buddhi-mcp.md` (≤ 250 tokens), lean hooks, `mcp_config.json`, and `memory/`.
+  - Legacy SDD skills and templates in existing repos are purged by `buddhi init` only when their SHA-256 matches bundled copies; modified copies are preserved with a warning.
+
 ## [2.0.0] - 2026-12-21
 
 ### Added

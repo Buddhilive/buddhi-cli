@@ -17,21 +17,6 @@ from buddhi.capabilities.store import CapabilityStore
 from buddhi.codegraph.builder import build_code_graph
 from buddhi.core.config import load_config
 
-BOOTSTRAP_RULE_TEXT = """# BuddhiAI v2.0.0 MCP Capability Bootstrap
-
-Non-SDD skills, rules, workflows, and specialist playbooks live in the global
-Buddhi capability graph (`~/.buddhi/capabilities.db`).
-
-1. Before starting a task, call `buddhi_discover_capabilities(intent=...)` to
-   fetch compact, state-gated summaries within budget.
-2. Call `buddhi_load_capabilities(ids=[...])` to load full instructions and
-   mandatory dependencies only for the selected subgraph.
-3. Call `buddhi_set_state(phase=..., active_files=[...])` when changing SDD
-   phases or file domains so gating and DTDR stay accurate.
-4. Use `buddhi_graph`, `buddhi_search`, `buddhi_read`, and `buddhi_memory` for
-   code topology and repo memory.
-"""
-
 
 def _append_unique_lines(file_path: Path, lines: list[str]) -> None:
     file_path.parent.mkdir(parents=True, exist_ok=True)
@@ -81,7 +66,7 @@ def _merge_mcp_config(agents_dir: Path, repo_root: Path, global_db: Path) -> Non
 
 
 def _sync_bootstrap_assets(agents_dir: Path) -> None:
-    """Copy minimal SDD bootstrap assets (skills, hooks, templates) without clobbering memory."""
+    """Copy minimal bootstrap assets (master rule, hooks) without clobbering memory."""
     if not BOOTSTRAP_DIR.is_dir():
         return
     for src in BOOTSTRAP_DIR.rglob("*"):
@@ -125,7 +110,7 @@ def init_command(
     ),
     as_json: bool = typer.Option(False, "--json", help="Emit JSON report."),
 ) -> None:
-    """Initialize global capability graph, migrate legacy `.agents/`, and bootstrap SDD."""
+    """Initialize global capability graph, migrate legacy `.agents/`, and install master rule."""
     repo_root = (repo or Path.cwd()).resolve()
     cfg = load_config(global_db=global_db)
 
@@ -143,16 +128,12 @@ def init_command(
     store = CapabilityStore(cfg.capabilities_db)
     seed_stats = seed_global_catalog(store)
 
-    # Migrate legacy non-SDD files BEFORE writing fresh minimal bootstrap
+    # Migrate legacy files BEFORE writing fresh minimal bootstrap
     report = migrate_legacy_agents(repo_root, store, dry_run=False)
 
     agents_dir = repo_root / ".agents"
     agents_dir.mkdir(parents=True, exist_ok=True)
     _sync_bootstrap_assets(agents_dir)
-
-    rule_path = agents_dir / "rules" / "buddhi-mcp.md"
-    rule_path.parent.mkdir(parents=True, exist_ok=True)
-    rule_path.write_text(BOOTSTRAP_RULE_TEXT, encoding="utf-8")
 
     _merge_mcp_config(agents_dir, repo_root, cfg.capabilities_db)
     _append_unique_lines(agents_dir / ".gitignore", ["memory.local/", "agent-memory-local/"])

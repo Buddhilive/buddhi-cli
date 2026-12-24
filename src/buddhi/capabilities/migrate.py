@@ -2,7 +2,8 @@
 
 Guarantees:
 - Never follows symlinks or Windows directory junctions.
-- Case-folded SDD/bootstrap allowlist so Windows casing never deletes SDD skills.
+- Case-folded legacy SDD purge list: deletes only when file hash matches bundled copy;
+  modified legacy SDD files are preserved on disk with a warning.
 - Parses YAML frontmatter strictly with `yaml.safe_load`.
 - Commits all imported custom/modified capabilities to SQLite BEFORE deleting any file.
 - Malformed files are warned and preserved untouched on disk.
@@ -19,19 +20,20 @@ from typing import Any
 
 import yaml
 
-from buddhi.capabilities.catalog import stock_content_hashes
+from buddhi.capabilities.catalog import legacy_sdd_hashes, stock_content_hashes
 from buddhi.capabilities.store import CapabilityStore
-from buddhi.core.config import MAX_BODY_BYTES, SDD_SKILLS
+from buddhi.core.config import LEGACY_SDD_SKILLS, LEGACY_SDD_TEMPLATES, MAX_BODY_BYTES
 from buddhi.core.hashing import sha256_text
 from buddhi.core.models import MigrationReport, StatePreconditions
 from buddhi.core.paths import make_capability_id, repo_scope_for
 from buddhi.core.security import ValidationError, validate_capability_name
 
 PRESERVED_ROOT_ITEMS: frozenset[str] = frozenset(
-    {".gitignore", "hooks.json", "hooks", "mcp_config.json", "memory", "templates"}
+    {".gitignore", "hooks.json", "hooks", "mcp_config.json", "memory"}
 )
 PRESERVED_RULE_FILES: frozenset[str] = frozenset({"buddhi-mcp.md"})
-SDD_SKILLS_FOLDED: frozenset[str] = frozenset(s.casefold() for s in SDD_SKILLS)
+LEGACY_SDD_SKILLS_FOLDED: frozenset[str] = frozenset(s.casefold() for s in LEGACY_SDD_SKILLS)
+LEGACY_SDD_TEMPLATES_FOLDED: frozenset[str] = frozenset(t.casefold() for t in LEGACY_SDD_TEMPLATES)
 
 _MIME_BY_SUFFIX: dict[str, str] = {
     ".md": "text/markdown",
@@ -132,7 +134,7 @@ def migrate_legacy_agents(
     dry_run: bool = False,
     known_stock_hashes: set[str] | None = None,
 ) -> MigrationReport:
-    """Scan `<repo>/.agents/` and safely migrate non-SDD capabilities into `store`."""
+    """Scan `<repo>/.agents/` and safely migrate capabilities into `store`."""
     repo_resolved = repo_root.resolve()
     repo_scope = repo_scope_for(repo_resolved)
     db_str = str(store.db_path) if store is not None else "<dry-run>"
@@ -151,7 +153,9 @@ def migrate_legacy_agents(
     stock_hashes = (
         known_stock_hashes if known_stock_hashes is not None else stock_content_hashes()
     )
+    sdd_hashes = legacy_sdd_hashes()
     candidates: list[_Candidate] = []
+    purge_only: list[tuple[Path, bool]] = []
 
     # 1. Record preserved root items
     for entry in sorted(agents_dir.iterdir(), key=lambda p: p.name.casefold()):
@@ -173,8 +177,22 @@ def migrate_legacy_agents(
                 continue
             if not entry.is_dir():
                 continue
-            if entry.name.casefold() in SDD_SKILLS_FOLDED:
+            if entry.name.casefold() in LEGACY_SDD_SKILLS_FOLDED:
+                skill_md = entry / "SKILL.md"
+                key = entry.name.casefold()
+                allowed_hashes = set(sdd_hashes["skills"].get(key, []))
+                if skill_md.is_file() and not _is_link_or_junction(skill_md):
+                    try:
+                        raw_sdd = skill_md.read_text(encoding="utf-8")
+                        if sha256_text(raw_sdd) in allowed_hashes:
+                            purge_only.append((entry, True))
+                            continue
+                    except (OSError, UnicodeDecodeError):
+                        pass
                 report.preserved.append(rel_entry)
+                report.warnings.append(
+                    f"Preserved modified legacy SDD skill {rel_entry}: content hash mismatch"
+                )
                 continue
             skill_md = entry / "SKILL.md"
             if not skill_md.is_file() or _is_link_or_junction(skill_md):
@@ -262,6 +280,31 @@ def migrate_legacy_agents(
                 )
             )
 
+    # 3b. Scan templates/ for legacy SDD templates (purge only on hash match)
+    templates_dir = agents_dir / "templates"
+    if templates_dir.is_dir() and not _is_link_or_junction(templates_dir):
+        for entry in sorted(templates_dir.iterdir(), key=lambda p: p.name.casefold()):
+            rel_entry = entry.relative_to(repo_resolved).as_posix()
+            if _is_link_or_junction(entry):
+                report.skipped_symlinks.append(rel_entry)
+                report.warnings.append(f"Skipped symlink/junction: {rel_entry}")
+                continue
+            if not entry.is_file() or entry.name.casefold() not in LEGACY_SDD_TEMPLATES_FOLDED:
+                continue
+            key = entry.name.casefold()
+            allowed_hashes = set(sdd_hashes["templates"].get(key, []))
+            try:
+                raw_tpl = entry.read_text(encoding="utf-8")
+                if sha256_text(raw_tpl) in allowed_hashes:
+                    purge_only.append((entry, False))
+                    continue
+            except (OSError, UnicodeDecodeError):
+                pass
+            report.preserved.append(rel_entry)
+            report.warnings.append(
+                f"Preserved modified legacy SDD template {rel_entry}: content hash mismatch"
+            )
+
     # 4. Classify imports vs unmodified stock removals
     to_import: list[_Candidate] = []
     for cand in candidates:
@@ -277,6 +320,8 @@ def migrate_legacy_agents(
                 }
             )
         report.removed.append(cand.delete_path.relative_to(repo_resolved).as_posix())
+    for purge_path, _ in purge_only:
+        report.removed.append(purge_path.relative_to(repo_resolved).as_posix())
 
     if dry_run:
         return report
@@ -332,6 +377,32 @@ def migrate_legacy_agents(
             actually_removed.append(rel)
         except OSError as exc:
             report.warnings.append(f"Failed deleting {rel}: {exc}")
+
+    for purge_path, is_dir in purge_only:
+        rel = purge_path.relative_to(repo_resolved).as_posix()
+        if _is_link_or_junction(purge_path):
+            report.warnings.append(f"Refused to delete symlink/junction: {rel}")
+            continue
+        try:
+            resolved_target = purge_path.resolve()
+            if not resolved_target.is_relative_to(agents_root):
+                report.warnings.append(f"Refused path outside .agents/: {rel}")
+                continue
+            if is_dir:
+                shutil.rmtree(purge_path)
+            else:
+                purge_path.unlink(missing_ok=True)
+            actually_removed.append(rel)
+        except OSError as exc:
+            report.warnings.append(f"Failed deleting {rel}: {exc}")
+
+    # Clean up empty templates/ directory if all legacy templates were purged
+    if templates_dir.is_dir() and not _is_link_or_junction(templates_dir):
+        try:
+            if not any(templates_dir.iterdir()):
+                templates_dir.rmdir()
+        except OSError:
+            pass
 
     report.removed = actually_removed
     return report

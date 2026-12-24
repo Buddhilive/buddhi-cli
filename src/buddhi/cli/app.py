@@ -8,7 +8,6 @@ from buddhi.cli.cmd_capabilities import cap_app
 from buddhi.cli.cmd_generate import generate_command
 from buddhi.cli.cmd_init import init_command
 from buddhi.cli.cmd_mcp import mcp_command
-from buddhi.cli.cmd_sdd import sdd_app
 
 app = typer.Typer(
     name="buddhi",
@@ -20,7 +19,6 @@ app.command("init")(init_command)
 app.command("generate")(generate_command)
 app.command("mcp")(mcp_command)
 app.add_typer(cap_app, name="capabilities")
-app.add_typer(sdd_app, name="sdd")
 
 
 def main() -> None:

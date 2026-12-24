@@ -33,6 +33,18 @@ def stock_content_hashes(catalog_dir: Path | None = None) -> set[str]:
     return hashes
 
 
+def legacy_sdd_hashes(catalog_dir: Path | None = None) -> dict[str, dict[str, list[str]]]:
+    """Load bundled SHA-256 hashes of legacy SDD skills/templates for safe purging."""
+    hash_path = (catalog_dir or CATALOG_DIR) / "legacy_sdd_hashes.json"
+    if not hash_path.is_file():
+        return {"skills": {}, "templates": {}}
+    raw = json.loads(hash_path.read_text(encoding="utf-8"))
+    return {
+        "skills": {k.casefold(): list(v) for k, v in raw.get("skills", {}).items()},
+        "templates": {k.casefold(): list(v) for k, v in raw.get("templates", {}).items()},
+    }
+
+
 def seed_global_catalog(
     store: CapabilityStore,
     *,
