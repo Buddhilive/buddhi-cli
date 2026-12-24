@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 
 from buddhi.capabilities.embeddings import EmbeddingProvider
@@ -18,6 +19,7 @@ from buddhi.core.config import (
 from buddhi.core.models import CapabilityEdge, StatePreconditions
 from buddhi.core.paths import compute_repo_id, repo_scope_for, resolve_repo_root
 from buddhi.core.security import ValidationError
+from buddhi.metrics import record_event
 
 
 def exec_discover_capabilities(
@@ -35,9 +37,11 @@ def exec_discover_capabilities(
     include_gated: bool = False,
     cwd: str | None = None,
 ) -> str:
+    t0 = time.perf_counter_ns()
     repo_root = resolve_repo_root(cwd)
+    repo_id = compute_repo_id(repo_root)
     repo_scope = repo_scope_for(repo_root)
-    state = tracker.get(repo_id=compute_repo_id(repo_root))
+    state = tracker.get(repo_id=repo_id)
     if phase is not None:
         state.phase = normalize_phase(phase)
     if active_files is not None:
@@ -54,6 +58,37 @@ def exec_discover_capabilities(
         strict_gating=strict_gating,
         include_gated=include_gated,
     )
+    duration_ms = (time.perf_counter_ns() - t0) / 1_000_000.0
+    results = payload.get("results") or []
+    gated_out = payload.get("gated_out") or []
+    invocations: list[tuple[str, str, int | None, float | None]] = [
+        (str(hit["id"]), "matched", idx, float(hit.get("score") or 0.0))
+        for idx, hit in enumerate(results, start=1)
+        if hit.get("id")
+    ]
+    invocations.extend(
+        (str(item["id"]), "gated", None, None)
+        for item in gated_out
+        if isinstance(item, dict) and item.get("id")
+    )
+    diag = payload.get("diagnostics") or {}
+    record_event(
+        source="mcp",
+        tool_or_cmd="buddhi_discover_capabilities",
+        repo_id=repo_id,
+        phase=state.phase,
+        query_text=intent,
+        result_count=len(results),
+        gated_count=len(gated_out),
+        est_tokens=sum(int(h.get("est_tokens") or 0) for h in results),
+        duration_ms=duration_ms,
+        metadata={
+            "mode": diag.get("mode", "fts5"),
+            "top_k": top_k,
+            "strict_gating": strict_gating,
+        },
+        invocations=invocations,
+    )
     return json.dumps(payload, indent=2)
 
 
@@ -68,7 +103,9 @@ def exec_load_capabilities(
     include_resources: bool = False,
     cwd: str | None = None,
 ) -> str:
+    t0 = time.perf_counter_ns()
     repo_root = resolve_repo_root(cwd)
+    repo_id = compute_repo_id(repo_root)
     retriever = CapabilityRetriever(store)
     bundle = retriever.load_subgraph(
         ids,
@@ -79,8 +116,25 @@ def exec_load_capabilities(
     )
     loaded_ids = [n.id for n in bundle.nodes]
     if loaded_ids:
-        tracker.record_loaded(loaded_ids, repo_id=compute_repo_id(repo_root))
-    return json.dumps(bundle.to_dict(), indent=2)
+        tracker.record_loaded(loaded_ids, repo_id=repo_id)
+    duration_ms = (time.perf_counter_ns() - t0) / 1_000_000.0
+    requested = set(ids)
+    invocations: list[tuple[str, str, int | None, float | None]] = [
+        (n.id, "loaded" if n.id in requested else "dependency", idx, None)
+        for idx, n in enumerate(bundle.nodes, start=1)
+    ]
+    bundle_dict = bundle.to_dict()
+    record_event(
+        source="mcp",
+        tool_or_cmd="buddhi_load_capabilities",
+        repo_id=repo_id,
+        result_count=len(bundle.nodes),
+        est_tokens=int(bundle_dict.get("estimated_tokens") or 0),
+        duration_ms=duration_ms,
+        metadata={"requested": len(ids), "max_depth": max_depth},
+        invocations=invocations,
+    )
+    return json.dumps(bundle_dict, indent=2)
 
 
 def exec_set_state(
@@ -94,6 +148,7 @@ def exec_set_state(
     reset: bool = False,
     cwd: str | None = None,
 ) -> str:
+    t0 = time.perf_counter_ns()
     repo_root = resolve_repo_root(cwd)
     repo_id = compute_repo_id(repo_root)
     repo_scope = f"repo:{repo_id}"
@@ -125,6 +180,16 @@ def exec_set_state(
                     "reason": f"via {e.relation} from {e.source_id}",
                 }
             )
+    duration_ms = (time.perf_counter_ns() - t0) / 1_000_000.0
+    record_event(
+        source="mcp",
+        tool_or_cmd="buddhi_set_state",
+        repo_id=repo_id,
+        phase=state.phase,
+        result_count=len(unlocked),
+        duration_ms=duration_ms,
+        metadata={"reset": reset, "last_outcome": last_outcome},
+    )
     return json.dumps({"state": state.to_dict(), "unlocked_hints": unlocked[:8]}, indent=2)
 
 
@@ -145,16 +210,36 @@ def exec_upsert_capability(
     origin: str = "agent-staged",
     cwd: str | None = None,
 ) -> str:
+    t0 = time.perf_counter_ns()
     repo_root = resolve_repo_root(cwd)
-    resolved_scope = "global" if scope == "global" else repo_scope_for(repo_root)
+    repo_id = compute_repo_id(repo_root)
+    resolved_scope = "global" if scope == "global" else f"repo:{repo_id}"
     try:
         if action == "delete":
             from buddhi.core.paths import make_capability_id
 
             target_id = make_capability_id(resolved_scope, cap_type, name)
             deleted = store.delete_capability(target_id, force=False)
+            record_event(
+                source="mcp",
+                tool_or_cmd="buddhi_upsert_capability",
+                repo_id=repo_id,
+                action="delete",
+                result_count=1 if deleted else 0,
+                duration_ms=(time.perf_counter_ns() - t0) / 1_000_000.0,
+                invocations=[(target_id, "mutated", None, None)],
+            )
             return json.dumps({"status": "ok", "id": target_id, "deleted": deleted}, indent=2)
         if action != "upsert":
+            record_event(
+                source="mcp",
+                tool_or_cmd="buddhi_upsert_capability",
+                repo_id=repo_id,
+                action=action,
+                status="error",
+                error_code="invalid_action",
+                duration_ms=(time.perf_counter_ns() - t0) / 1_000_000.0,
+            )
             return json.dumps(
                 {
                     "status": "error",
@@ -197,6 +282,16 @@ def exec_upsert_capability(
             resources=parsed_res,
             origin=origin,
         )
+        record_event(
+            source="mcp",
+            tool_or_cmd="buddhi_upsert_capability",
+            repo_id=repo_id,
+            action="upsert",
+            result_count=1,
+            est_tokens=node.estimated_tokens,
+            duration_ms=(time.perf_counter_ns() - t0) / 1_000_000.0,
+            invocations=[(node.id, "mutated", None, None)],
+        )
         return json.dumps(
             {
                 "status": "ok",
@@ -209,4 +304,13 @@ def exec_upsert_capability(
     except (ValidationError, KeyError, ValueError) as exc:
         code = exc.code if isinstance(exc, ValidationError) else "validation_error"
         msg = exc.message if isinstance(exc, ValidationError) else str(exc)
+        record_event(
+            source="mcp",
+            tool_or_cmd="buddhi_upsert_capability",
+            repo_id=repo_id,
+            action=action,
+            status="error",
+            error_code=code,
+            duration_ms=(time.perf_counter_ns() - t0) / 1_000_000.0,
+        )
         return json.dumps({"status": "error", "error": {"code": code, "message": msg}}, indent=2)

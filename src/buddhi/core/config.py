@@ -94,12 +94,18 @@ class BuddhiConfig:
     litert_model: str
     litert_connect_timeout: float
     litert_read_timeout: float
+    metrics_db: Path
+    metrics_spool: Path
+    metrics_enabled: bool
+    metrics_retention_days: int | None
 
 
 def load_config(
     *,
     global_db: Path | None = None,
     enable_embeddings: bool | None = None,
+    metrics_db: Path | None = None,
+    enable_metrics: bool | None = None,
 ) -> BuddhiConfig:
     """Load runtime config from env vars with optional explicit overrides."""
     env_home = os.environ.get("BUDDHI_HOME")
@@ -111,6 +117,31 @@ def load_config(
         cap_db = Path(os.environ["BUDDHI_CAPABILITIES_DB"]).expanduser().resolve()
     else:
         cap_db = (buddhi_home / "capabilities.db").resolve()
+
+    if metrics_db is not None:
+        met_db = metrics_db.expanduser().resolve()
+    elif os.environ.get("BUDDHI_METRICS_DB"):
+        met_db = Path(os.environ["BUDDHI_METRICS_DB"]).expanduser().resolve()
+    else:
+        met_db = (buddhi_home / "metrics.duckdb").resolve()
+
+    met_spool = met_db.parent / "metrics-spool.jsonl"
+
+    if enable_metrics is not None:
+        met_enabled = enable_metrics
+    else:
+        raw_met = os.environ.get("BUDDHI_METRICS", "").strip().lower()
+        met_enabled = raw_met not in {"0", "false", "no", "off"}
+
+    raw_ret = os.environ.get("BUDDHI_METRICS_RETENTION_DAYS", "").strip()
+    met_retention: int | None = None
+    if raw_ret:
+        try:
+            parsed_ret = int(raw_ret)
+            if parsed_ret > 0:
+                met_retention = parsed_ret
+        except ValueError:
+            met_retention = None
 
     if enable_embeddings is not None:
         emb_enabled = enable_embeddings
@@ -130,4 +161,8 @@ def load_config(
         litert_model=os.environ.get("BUDDHI_LITERT_MODEL", DEFAULT_LITERT_MODEL).strip(),
         litert_connect_timeout=DEFAULT_LITERT_CONNECT_TIMEOUT,
         litert_read_timeout=DEFAULT_LITERT_READ_TIMEOUT,
+        metrics_db=met_db,
+        metrics_spool=met_spool,
+        metrics_enabled=met_enabled,
+        metrics_retention_days=met_retention,
     )
