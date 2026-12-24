@@ -5,6 +5,7 @@ from __future__ import annotations
 import typer
 
 from buddhi.cli.cmd_capabilities import cap_app
+from buddhi.cli.cmd_doctor import doctor_command
 from buddhi.cli.cmd_generate import generate_command
 from buddhi.cli.cmd_init import init_command
 from buddhi.cli.cmd_mcp import mcp_command
@@ -17,6 +18,7 @@ app = typer.Typer(
 
 app.command("init")(init_command)
 app.command("generate")(generate_command)
+app.command("doctor")(doctor_command)
 app.command("mcp")(mcp_command)
 app.add_typer(cap_app, name="capabilities")
 
