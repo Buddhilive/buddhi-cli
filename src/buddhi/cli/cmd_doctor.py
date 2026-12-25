@@ -48,7 +48,9 @@ class CheckResult:
 
 
 def _extract_hook_scripts(hooks_data: dict[str, Any]) -> list[str]:
-    """Collect relative script paths referenced by `python hooks/...` commands in hooks.json."""
+    """Collect relative or absolute `.py` hook script paths referenced in hooks.json."""
+    import shlex
+
     scripts: list[str] = []
     hooks_root = hooks_data.get("hooks")
     if not isinstance(hooks_root, dict):
@@ -68,9 +70,14 @@ def _extract_hook_scripts(hooks_data: dict[str, Any]) -> list[str]:
                 cmd = hook.get("command")
                 if not isinstance(cmd, str):
                     continue
-                parts = cmd.strip().split()
-                for part in parts:
-                    if part.startswith("hooks/") and part.endswith(".py"):
+                try:
+                    parts = shlex.split(cmd, posix=False)
+                except ValueError:
+                    parts = cmd.strip().split()
+                for raw_part in parts:
+                    part = raw_part.strip().strip('"').strip("'")
+                    norm = part.replace("\\", "/")
+                    if norm.endswith(".py") and (norm.startswith("hooks/") or "/hooks/" in norm):
                         scripts.append(part)
     # Preserve order while deduplicating
     return list(dict.fromkeys(scripts))
@@ -235,7 +242,11 @@ def _check_project(repo_root: Path) -> list[CheckResult]:
             )
         else:
             scripts = _extract_hook_scripts(hooks_data)
-            missing = [s for s in scripts if not (agents_dir / s).is_file()]
+            missing = [
+                s
+                for s in scripts
+                if not (Path(s) if Path(s).is_absolute() else (agents_dir / s)).is_file()
+            ]
             if missing:
                 results.append(
                     CheckResult(

@@ -69,6 +69,62 @@ def _merge_mcp_config(agents_dir: Path, repo_root: Path, global_db: Path) -> Non
     os.replace(tmp, cfg_path)
 
 
+def _quote_cmd_arg(value: str) -> str:
+    """Quote a command path when it contains whitespace."""
+    if any(ch.isspace() for ch in value):
+        return f'"{value}"'
+    return value
+
+
+def _harden_hooks_config(agents_dir: Path) -> None:
+    """Rewrite relative `python hooks/<script>.py` commands to absolute interpreter & paths."""
+    hooks_path = agents_dir / "hooks.json"
+    if not hooks_path.is_file():
+        return
+    try:
+        data = json.loads(hooks_path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return
+    except (OSError, ValueError):
+        return
+
+    hooks_root = data.get("hooks")
+    if not isinstance(hooks_root, dict):
+        return
+
+    py_exe = _quote_cmd_arg(sys.executable)
+    changed = False
+    for entries in hooks_root.values():
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            nested = entry.get("hooks")
+            if not isinstance(nested, list):
+                continue
+            for hook in nested:
+                if not isinstance(hook, dict):
+                    continue
+                cmd = hook.get("command")
+                if not isinstance(cmd, str):
+                    continue
+                parts = cmd.strip().split()
+                if len(parts) == 2 and parts[0] in {"python", "python3"}:
+                    rel_script = parts[1].replace("\\", "/")
+                    if rel_script.startswith("hooks/") and rel_script.endswith(".py"):
+                        abs_script = (agents_dir / rel_script).resolve()
+                        new_cmd = f"{py_exe} {_quote_cmd_arg(str(abs_script))}"
+                        if new_cmd != cmd:
+                            hook["command"] = new_cmd
+                            changed = True
+
+    if changed:
+        tmp = hooks_path.with_suffix(f".json.tmp-{os.getpid()}")
+        tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, hooks_path)
+
+
 def _sync_bootstrap_assets(agents_dir: Path) -> None:
     """Copy minimal bootstrap assets (master rule, hooks) without clobbering memory."""
     if not BOOTSTRAP_DIR.is_dir():
@@ -138,6 +194,7 @@ def init_command(
     agents_dir = repo_root / ".agents"
     agents_dir.mkdir(parents=True, exist_ok=True)
     _sync_bootstrap_assets(agents_dir)
+    _harden_hooks_config(agents_dir)
 
     _merge_mcp_config(agents_dir, repo_root, cfg.capabilities_db)
     _append_unique_lines(agents_dir / ".gitignore", ["memory.local/", "agent-memory-local/"])

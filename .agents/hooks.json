@@ -6,12 +6,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python hooks/graph_context.py",
+            "command": "C:\\DevDojo\\Buddhi\\buddhi-cli\\.venv\\Scripts\\python.exe C:\\DevDojo\\Buddhi\\buddhi-cli\\.agents\\hooks\\graph_context.py",
             "timeout": 5
           },
           {
             "type": "command",
-            "command": "python hooks/autoharness_hook.py",
+            "command": "C:\\DevDojo\\Buddhi\\buddhi-cli\\.venv\\Scripts\\python.exe C:\\DevDojo\\Buddhi\\buddhi-cli\\.agents\\hooks\\autoharness_hook.py",
             "timeout": 5
           }
         ]
@@ -23,22 +23,22 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python hooks/guard_destructive.py",
+            "command": "C:\\DevDojo\\Buddhi\\buddhi-cli\\.venv\\Scripts\\python.exe C:\\DevDojo\\Buddhi\\buddhi-cli\\.agents\\hooks\\guard_destructive.py",
             "timeout": 10
           },
           {
             "type": "command",
-            "command": "python hooks/rtk_hook.py",
+            "command": "C:\\DevDojo\\Buddhi\\buddhi-cli\\.venv\\Scripts\\python.exe C:\\DevDojo\\Buddhi\\buddhi-cli\\.agents\\hooks\\rtk_hook.py",
             "timeout": 5
           },
           {
             "type": "command",
-            "command": "python hooks/graph_context.py",
+            "command": "C:\\DevDojo\\Buddhi\\buddhi-cli\\.venv\\Scripts\\python.exe C:\\DevDojo\\Buddhi\\buddhi-cli\\.agents\\hooks\\graph_context.py",
             "timeout": 5
           },
           {
             "type": "command",
-            "command": "python hooks/autoharness_hook.py",
+            "command": "C:\\DevDojo\\Buddhi\\buddhi-cli\\.venv\\Scripts\\python.exe C:\\DevDojo\\Buddhi\\buddhi-cli\\.agents\\hooks\\autoharness_hook.py",
             "timeout": 5
           }
         ]
@@ -50,7 +50,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python hooks/autoharness_hook.py",
+            "command": "C:\\DevDojo\\Buddhi\\buddhi-cli\\.venv\\Scripts\\python.exe C:\\DevDojo\\Buddhi\\buddhi-cli\\.agents\\hooks\\autoharness_hook.py",
             "timeout": 10
           }
         ]

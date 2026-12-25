@@ -270,3 +270,46 @@ def test_bootstrap_rule_stays_within_250_tokens() -> None:
     )
     text = rule_path.read_text(encoding="utf-8")
     assert estimate_tokens(text) <= 250
+
+
+def test_mcp_code_tools_record_tokens_and_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from buddhi.mcp.tools_code import exec_buddhi_read
+    from buddhi.metrics import MetricsStore, is_duckdb_available
+
+    if not is_duckdb_available():
+        pytest.skip("duckdb extra not installed")
+
+    buddhi_home = tmp_path / "buddhi_home"
+    monkeypatch.setenv("BUDDHI_HOME", str(buddhi_home))
+    repo = _create_sample_repo(tmp_path / "repo")
+    (repo / ".buddhi").mkdir(exist_ok=True)
+
+    exec_buddhi_search(query="UserService", cwd=str(repo))
+    exec_buddhi_graph(action="stats", cwd=str(repo))
+    exec_buddhi_graph(action="architecture", cwd=str(repo))
+    exec_buddhi_read(path="src/app/api.py", start_line=1, end_line=10, cwd=str(repo))
+
+    store = MetricsStore(buddhi_home / "metrics.duckdb")
+    tools = {
+        (row["tool_or_cmd"], row["action"]): row for row in store.query_tools_cli(days=None)
+    }
+
+    assert ("buddhi_search", "") in tools
+    assert tools[("buddhi_search", "")]["total_tokens"] > 0
+
+    assert ("buddhi_graph", "stats") in tools
+    assert tools[("buddhi_graph", "stats")]["total_tokens"] > 0
+
+    assert ("buddhi_graph", "architecture") in tools
+    assert tools[("buddhi_graph", "architecture")]["total_tokens"] > 0
+
+    assert ("buddhi_read", "") in tools
+    assert tools[("buddhi_read", "")]["total_tokens"] > 0
+
+    events = json.loads(store.export_events(fmt="json"))
+    by_key = {(ev["tool_or_cmd"], ev["action"] or ""): ev for ev in events}
+    assert by_key[("buddhi_graph", "stats")]["result_count"] > 0
+    assert by_key[("buddhi_read", "")]["result_count"] >= 1
+    assert by_key[("buddhi_search", "")]["result_count"] >= 1

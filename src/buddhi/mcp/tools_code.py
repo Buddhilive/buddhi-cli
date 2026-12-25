@@ -11,12 +11,50 @@ from buddhi.codegraph.builder import ensure_fresh_graph
 from buddhi.codegraph.search import search_code
 from buddhi.codegraph.store import CodeGraphStore
 from buddhi.core.paths import code_graph_db_path, compute_repo_id, resolve_repo_root
+from buddhi.core.tokens import estimate_tokens
 from buddhi.memory.store import MemoryStore
 from buddhi.metrics import record_event
 
 _NO_AUTO_REFRESH_ACTIONS: frozenset[str] = frozenset(
     {"index", "status", "list_projects", "delete_project"}
 )
+
+
+def _graph_result_count(action: str, res: dict[str, object]) -> int:
+    """Derive a meaningful item count for buddhi_graph actions."""
+    if action == "stats":
+        val = res.get("nodes")
+        return int(val) if isinstance(val, int | float) else 0
+    if action == "god_nodes":
+        nodes = res.get("nodes")
+        return len(nodes) if isinstance(nodes, list) else 0
+    if action == "architecture":
+        comms = res.get("communities")
+        return len(comms) if isinstance(comms, list) else 0
+    if action == "detect_changes":
+        changed = res.get("changed_files")
+        return len(changed) if isinstance(changed, list) else 0
+    if action == "list_projects":
+        projects = res.get("projects")
+        return len(projects) if isinstance(projects, list) else 0
+    if action == "trace_call_path":
+        paths = res.get("paths")
+        if isinstance(paths, list):
+            return len(paths)
+        edges = res.get("edges")
+        return len(edges) if isinstance(edges, list) else 0
+    if action == "traverse_bfs":
+        node_count = res.get("node_count")
+        if isinstance(node_count, int):
+            return node_count
+        nodes = res.get("nodes")
+        return len(nodes) if isinstance(nodes, list) else 0
+    for key in ("nodes", "results", "items"):
+        val = res.get(key)
+        if isinstance(val, list):
+            return len(val)
+    count = res.get("count")
+    return int(count) if isinstance(count, int | float) else 0
 
 
 def exec_buddhi_graph(
@@ -68,15 +106,21 @@ def exec_buddhi_graph(
         res["stale_message"] = freshness.get("message")
 
     is_err = isinstance(res, dict) and "error" in res
+    payload = json.dumps(res, indent=2)
+    est_raw = res.get("estimated_tokens") if isinstance(res, dict) else None
+    est_tokens = int(est_raw) if isinstance(est_raw, int | float) else estimate_tokens(payload)
+    result_count = 0 if is_err or not isinstance(res, dict) else _graph_result_count(action, res)
     record_event(
         source="mcp",
         tool_or_cmd="buddhi_graph",
         repo_id=repo_id,
         action=action,
+        result_count=result_count,
+        est_tokens=est_tokens,
         status="error" if is_err else "ok",
         duration_ms=(time.perf_counter_ns() - t0) / 1_000_000.0,
     )
-    return json.dumps(res, indent=2)
+    return payload
 
 
 def exec_buddhi_search(
@@ -117,16 +161,20 @@ def exec_buddhi_search(
 
     count = len(res.get("results", [])) if isinstance(res, dict) else 0
     is_err = isinstance(res, dict) and "error" in res
+    payload = json.dumps(res, indent=2)
+    est_raw = res.get("estimated_tokens") if isinstance(res, dict) else None
+    est_tokens = int(est_raw) if isinstance(est_raw, int | float) else estimate_tokens(payload)
     record_event(
         source="mcp",
         tool_or_cmd="buddhi_search",
         repo_id=repo_id,
         query_text=query,
         result_count=count,
+        est_tokens=est_tokens,
         status="error" if is_err else "ok",
         duration_ms=(time.perf_counter_ns() - t0) / 1_000_000.0,
     )
-    return json.dumps(res, indent=2)
+    return payload
 
 
 def exec_buddhi_read(
@@ -173,6 +221,7 @@ def exec_buddhi_read(
         repo_id=repo_id,
         query_text=symbol or candidate.relative_to(repo_root).as_posix(),
         result_count=max(0, e - s + 1),
+        est_tokens=estimate_tokens(sliced),
         duration_ms=(time.perf_counter_ns() - t0) / 1_000_000.0,
     )
     return json.dumps(
