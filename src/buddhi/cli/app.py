@@ -13,6 +13,7 @@ from buddhi.cli.cmd_generate import generate_command
 from buddhi.cli.cmd_init import init_command
 from buddhi.cli.cmd_mcp import mcp_command
 from buddhi.cli.cmd_metrics import metrics_app
+from buddhi.cli.cmd_tokenwise import tokenwise_app
 
 app = typer.Typer(
     name="buddhi",
@@ -27,6 +28,7 @@ app.command("mcp")(mcp_command)
 app.command("tui")(cap_tui)
 app.add_typer(cap_app, name="capabilities")
 app.add_typer(metrics_app, name="metrics")
+app.add_typer(tokenwise_app, name="tokenwise")
 
 _TRACKED_COMMANDS: frozenset[str] = frozenset(
     {"init", "generate", "capabilities", "doctor", "mcp", "tui"}

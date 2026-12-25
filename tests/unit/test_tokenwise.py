@@ -1,0 +1,232 @@
+"""Tests for buddhi.tokenwise filtering, repeat-read, Gemma fallback, evolution, and CLI."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+from typer.testing import CliRunner
+
+from buddhi.cli.app import app
+from buddhi.tokenwise.engine import handle_post_tool_use, handle_stop_hook
+from buddhi.tokenwise.evolve import disable_rule, evolve_rules, list_rules, rollback_rule
+from buddhi.tokenwise.filters import apply_deterministic_filter, extract_command_sig
+from buddhi.tokenwise.gemma import GemmaConfig, summarize_with_gemma
+from buddhi.tokenwise.report import build_report_data, render_report_text
+from buddhi.tokenwise.store import TokenWiseStore
+from buddhi.tokenwise.tokens import count_tokens
+
+
+def test_extract_command_sig() -> None:
+    assert extract_command_sig("uv run pytest -v tests/") == "uv run pytest"
+    assert extract_command_sig("git status -s") == "git status"
+    assert extract_command_sig("git diff HEAD~1 | head -n 50") == "git diff"
+    assert extract_command_sig("ruff check src") == "ruff"
+
+
+def test_deterministic_pytest_filter_preserves_failure() -> None:
+    lines = ["=== test session starts ===", "collected 80 items"]
+    for i in range(79):
+        lines.append(f"tests/test_a.py::test_ok_{i} PASSED")
+    lines.extend(
+        [
+            "tests/test_a.py::test_boom FAILED",
+            "=== FAILURES ===",
+            "AssertionError: expected 1 == 2",
+            "=== 1 failed, 79 passed in 1.2s ===",
+        ]
+    )
+    raw = "\n".join(lines)
+    res = apply_deterministic_filter(raw, "uv run pytest")
+    assert res.filter_name == "test-runner"
+    assert "AssertionError: expected 1 == 2" in res.text
+    assert "test_boom FAILED" in res.text
+    assert count_tokens(res.text) < count_tokens(raw)
+
+
+def test_deterministic_ansi_and_progress_cleanup() -> None:
+    raw = (
+        "\x1b[32mDownloading\x1b[0m 10% [==]\rDownloading 100% [====]\n"
+        + ("ok line\n" * 40)
+        + "ERROR: disk full\n"
+    )
+    res = apply_deterministic_filter(raw, "custom-tool")
+    assert "\x1b[" not in res.text
+    assert "ERROR: disk full" in res.text
+
+
+def test_post_tool_use_trims_and_records_metrics(tmp_path: Path) -> None:
+    store = TokenWiseStore(tmp_path / ".buddhi" / "tokenwise.db")
+    raw = "\n".join([f"tests/t.py::test_{i} PASSED" for i in range(120)]) + (
+        "\nFAILED tests/t.py::test_bad\n=== 1 failed, 120 passed ===\n"
+    )
+    resp = handle_post_tool_use(
+        {
+            "hookEventName": "PostToolUse",
+            "conversationId": "conv-1",
+            "stepIdx": 3,
+            "toolCall": {"name": "run_command", "args": {"CommandLine": "uv run pytest"}},
+            "result": raw,
+            "error": "",
+        },
+        repo_root=tmp_path,
+        store=store,
+    )
+    assert "overwriteResult" in resp
+    out = resp["overwriteResult"]
+    assert "[tokenwise: -" in out
+    assert "recall " in out
+    assert "FAILED tests/t.py::test_bad" in out
+
+    report = build_report_data(store)
+    assert report["events"] == 1
+    assert report["total_saved_tokens"] > 0
+    assert report["engines"]["deterministic"]["events"] == 1
+    assert "TokenWise Savings Report" in render_report_text(report)
+
+
+def test_repeat_read_deduplicates_once_then_returns_full(tmp_path: Path) -> None:
+    store = TokenWiseStore(tmp_path / ".buddhi" / "tokenwise.db")
+    content = "\n".join([f"line {i}: some code here in module" for i in range(80)])
+    payload = {
+        "hookEventName": "PostToolUse",
+        "conversationId": "conv-rr",
+        "stepIdx": 1,
+        "toolCall": {"name": "read_file", "args": {"Path": "src/a.py", "StartLine": 1}},
+        "result": content,
+    }
+    first = handle_post_tool_use(payload, repo_root=tmp_path, store=store)
+    assert first == {}
+
+    second = handle_post_tool_use({**payload, "stepIdx": 5}, repo_root=tmp_path, store=store)
+    assert "overwriteResult" in second
+    assert "unchanged since step 1" in second["overwriteResult"]
+
+    # Third read immediately after a note returns full text again
+    third = handle_post_tool_use({**payload, "stepIdx": 7}, repo_root=tmp_path, store=store)
+    assert third == {}
+
+
+def test_gemma_summarizer_validation_and_fallback() -> None:
+    cfg = GemmaConfig(
+        enabled=True,
+        base_url="http://127.0.0.1:9999",
+        model="gemma4-e2b",
+        timeout=1.0,
+        min_raw_tokens=10,
+        min_det_tokens=5,
+    )
+    text = "line\n" * 100 + "ERROR: boom\n"
+    det_tok = count_tokens(text)
+
+    # Unreachable falls back cleanly
+    out, reason = summarize_with_gemma(text, command="cmd", det_tokens=det_tok, cfg=cfg)
+    assert out is None and reason is not None
+
+    # Mocked output dropping errors is rejected
+    with patch(
+        "buddhi.tokenwise.gemma._chat_completion",
+        return_value=("All fine", None),
+    ):
+        out, reason = summarize_with_gemma(text, command="cmd", det_tokens=det_tok, cfg=cfg)
+        assert out is None and reason == "dropped_errors"
+
+    # Mocked shorter output preserving errors is accepted
+    with patch(
+        "buddhi.tokenwise.gemma._chat_completion",
+        return_value=("Summary: ERROR: boom", None),
+    ):
+        out, reason = summarize_with_gemma(text, command="cmd", det_tokens=det_tok, cfg=cfg)
+        assert out == "Summary: ERROR: boom" and reason is None
+
+
+def test_self_evolution_heuristic_and_rollback(tmp_path: Path) -> None:
+    store = TokenWiseStore(tmp_path / ".buddhi" / "tokenwise.db")
+    boilerplate = "\n".join(
+        [f"INFO [worker] checking subsystem metadata cache entry number {i}" for i in range(30)]
+    )
+    for i in range(3):
+        sample = f"{boilerplate}\nRUN {i}\nERROR: check failed on item {i}\n"
+        raw_tok = count_tokens(sample)
+        blob_id = store.save_blob(
+            raw_text=sample,
+            raw_tokens=raw_tok,
+            command_sig="custom-check",
+            tool_name="run_command",
+        )
+        store.record_event(
+            session_id="s1",
+            repo_id="r1",
+            tool_name="run_command",
+            command_sig="custom-check",
+            raw_command="custom-check",
+            filter_name="dedupe",
+            engine="passthrough",
+            raw_tokens=raw_tok,
+            out_tokens=raw_tok,
+            duration_ms=1.0,
+            blob_id=blob_id,
+        )
+
+    outcomes = evolve_rules(store, min_samples=3, use_gemma=False)
+    assert any(o["status"] == "activated" and o["origin"] == "heuristic" for o in outcomes)
+
+    rules = list_rules(store, command_sig="custom-check")
+    assert len(rules) == 1 and rules[0].active
+    assert disable_rule(store, rules[0].rule_id)
+    assert not list_rules(store, command_sig="custom-check")[0].active
+
+    # Re-enable via new version then rollback
+    r2 = store.save_rule(
+        command_sig="custom-check",
+        origin="heuristic",
+        drop_patterns=["^INFO"],
+        keep_patterns=[],
+        head_lines=5,
+        tail_lines=5,
+        min_raw_tokens=200,
+        sample_count=3,
+        avg_reduction=0.6,
+    )
+    assert r2.version == 2
+    restored = rollback_rule(store, "custom-check")
+    assert restored is not None and restored.version == 1
+
+
+def test_stop_hook_and_cli_commands(tmp_path: Path) -> None:
+    store = TokenWiseStore(tmp_path / ".buddhi" / "tokenwise.db")
+    blob_id = store.save_blob(
+        raw_text="alpha\nbeta ERROR line\ngamma\n",
+        raw_tokens=10,
+        command_sig="demo",
+        tool_name="run_command",
+    )
+    assert handle_stop_hook({"hookEventName": "Stop"}, repo_root=tmp_path, store=store) == {}
+
+    runner = CliRunner()
+    res_rep = runner.invoke(app, ["tokenwise", "report", "--cwd", str(tmp_path), "--json"])
+    assert res_rep.exit_code == 0
+    assert json.loads(res_rep.stdout)["events"] == 0
+
+    res_rec = runner.invoke(
+        app, ["tokenwise", "recall", blob_id, "--query", "ERROR", "--cwd", str(tmp_path)]
+    )
+    assert res_rec.exit_code == 0
+    assert "beta ERROR line" in res_rec.stdout
+
+
+def test_hook_script_fail_open() -> None:
+    hook_path = Path("src/buddhi/assets/bootstrap/hooks/tokenwise_hook.py").resolve()
+    proc = subprocess.run(
+        [sys.executable, str(hook_path)],
+        input="not-json",
+        text=True,
+        capture_output=True,
+        timeout=5,
+        check=False,
+    )
+    assert proc.returncode == 0
+    assert json.loads(proc.stdout.strip()) == {}

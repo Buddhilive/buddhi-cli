@@ -316,6 +316,36 @@ def buddhi_memory(
     )
 
 
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def tokenwise_recall(
+    id: str,
+    query: str | None = None,
+    cwd: str | None = None,
+) -> str:
+    """Recall the full original tool output trimmed by TokenWise using its recall blob ID."""
+    import re
+
+    from buddhi.tokenwise.store import TokenWiseStore, tokenwise_db_path
+
+    root = _active_root(cwd)
+    db_file = tokenwise_db_path(root)
+    if not db_file.is_file():
+        return f"TokenWise store not found at {db_file}."
+    blob = TokenWiseStore(db_file).get_blob(id)
+    if blob is None:
+        return f"No TokenWise blob found for id `{id}`."
+    text = str(blob["raw_text"])
+    if query:
+        try:
+            pattern = re.compile(query, re.IGNORECASE)
+            matches = [ln for ln in text.splitlines() if pattern.search(ln)]
+        except re.error:
+            low = query.lower()
+            matches = [ln for ln in text.splitlines() if low in ln.lower()]
+        return "\n".join(matches) if matches else f"(no lines matched query: {query})"
+    return text
+
+
 # --- Dynamic Database-Backed MCP Resources ---
 
 
