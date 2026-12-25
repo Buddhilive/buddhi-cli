@@ -112,8 +112,7 @@ def metrics_main(
         from buddhi.cli.tui_metrics import run_metrics_tui
     except ImportError:
         print_status(
-            "Textual is not installed; showing Rich summary "
-            "(install with: uv sync --extra tui).",
+            "Textual is not installed; showing Rich summary (install with: uv sync --extra tui).",
             status="warn",
             console=err_console,
         )

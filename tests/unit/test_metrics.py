@@ -44,10 +44,7 @@ def test_record_event_opt_out_and_missing_duckdb(
 
     monkeypatch.setenv("BUDDHI_METRICS", "1")
     with patch("buddhi.metrics.store.is_duckdb_available", return_value=False):
-        assert (
-            record_event(source="mcp", tool_or_cmd="buddhi_graph", metrics_db=db)
-            == "disabled"
-        )
+        assert record_event(source="mcp", tool_or_cmd="buddhi_graph", metrics_db=db) == "disabled"
 
 
 def test_metrics_status_without_duckdb(tmp_path: Path) -> None:
@@ -132,16 +129,12 @@ def test_queries_prune_export_and_cli(tmp_path: Path) -> None:
     assert "buddhi_graph" in csv_text
     assert "doctor" in csv_text
 
-    res_json = runner.invoke(
-        app, ["metrics", "--metrics-db", str(db), "--days", "30", "--json"]
-    )
+    res_json = runner.invoke(app, ["metrics", "--metrics-db", str(db), "--days", "30", "--json"])
     assert res_json.exit_code == 0
     payload = json.loads(res_json.stdout)
     assert payload["overview"]["total_events"] == 1
 
-    res_prune = runner.invoke(
-        app, ["metrics", "prune", "--days", "30", "--metrics-db", str(db)]
-    )
+    res_prune = runner.invoke(app, ["metrics", "prune", "--days", "30", "--metrics-db", str(db)])
     assert res_prune.exit_code == 0
     assert store.query_overview(days=None)["total_events"] == 1
 

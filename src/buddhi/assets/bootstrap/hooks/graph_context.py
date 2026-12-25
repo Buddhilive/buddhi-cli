@@ -333,9 +333,7 @@ def main() -> None:
     db_path = _resolve_db_path(root)
 
     event_name = str(payload.get("hook_event_name", "")).strip()
-    if event_name == "SessionStart" or (
-        "session_id" in payload and "tool_name" not in payload
-    ):
+    if event_name == "SessionStart" or ("session_id" in payload and "tool_name" not in payload):
         res = _handle_session_start(root, db_path, payload)
     else:
         res = _handle_pre_tool_use(root, db_path, payload)

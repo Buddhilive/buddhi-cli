@@ -153,13 +153,9 @@ def main() -> int:
         if v:
             print(f"  - {k.capitalize()}: {v}")
     if is_new:
-        print(
-            "\nAGENTS.md does not exist. Run with --apply to create it, or --diff to preview."
-        )
+        print("\nAGENTS.md does not exist. Run with --apply to create it, or --diff to preview.")
     elif has_changes:
-        print(
-            "\nChanges detected in AGENTS.md. Run with --diff to inspect, or --apply to update."
-        )
+        print("\nChanges detected in AGENTS.md. Run with --diff to inspect, or --apply to update.")
     else:
         print("\nAGENTS.md is up to date.")
     return 0

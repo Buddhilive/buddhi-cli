@@ -380,4 +380,3 @@ def test_litert_single_instance_spawn_and_model_selection(tmp_path: Path) -> Non
         assert m1 is None and e1 == "server_starting"
         assert m2 is None and e2 == "server_starting"
         assert mock_spawn.call_count == 1
-

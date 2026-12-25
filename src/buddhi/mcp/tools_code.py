@@ -266,8 +266,7 @@ def exec_buddhi_memory(
         return json.dumps({"count": len(nodes), "memories": nodes}, indent=2)
     if action == "search":
         nodes = [
-            n.to_dict()
-            for n in store.search(query=query, kind=kind, active_files=active_files)
+            n.to_dict() for n in store.search(query=query, kind=kind, active_files=active_files)
         ]
         record_event(
             source="mcp",

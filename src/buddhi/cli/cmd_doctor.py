@@ -37,34 +37,48 @@ class CheckResult:
     fix: str | None = None
 
 
+def _iter_hook_handlers(hooks_data: dict) -> list[dict]:
+    """Yield hook handler dicts from either named-hook or top-level 'hooks' schema."""
+    handlers: list[dict] = []
+    if isinstance(hooks_data.get("hooks"), dict):
+        groups = [hooks_data["hooks"]]
+    else:
+        groups = [v for v in hooks_data.values() if isinstance(v, dict)]
+
+    for group in groups:
+        for entries in group.values():
+            if not isinstance(entries, list):
+                continue
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                nested = entry.get("hooks")
+                if isinstance(nested, list):
+                    for hook in nested:
+                        if isinstance(hook, dict):
+                            handlers.append(hook)
+                elif isinstance(entry.get("command"), str):
+                    handlers.append(entry)
+    return handlers
+
+
 def _extract_hook_scripts(hooks_data: dict) -> list[str]:
     """Extract Python script paths referenced inside a parsed hooks.json object."""
     import shlex
 
     scripts: list[str] = []
-    hooks_root = hooks_data.get("hooks")
-    if not isinstance(hooks_root, dict):
-        return scripts
-    for entries in hooks_root.values():
-        if not isinstance(entries, list):
+    for hook in _iter_hook_handlers(hooks_data):
+        cmd = hook.get("command")
+        if not isinstance(cmd, str):
             continue
-        for entry in entries:
-            if not isinstance(entry, dict):
-                continue
-            for hook in entry.get("hooks", []) or []:
-                if not isinstance(hook, dict):
-                    continue
-                cmd = hook.get("command")
-                if not isinstance(cmd, str):
-                    continue
-                try:
-                    parts = shlex.split(cmd, posix=False)
-                except ValueError:
-                    parts = cmd.strip().split()
-                for part in parts:
-                    cleaned = part.strip('"').strip("'")
-                    if cleaned.lower().endswith(".py"):
-                        scripts.append(cleaned)
+        try:
+            parts = shlex.split(cmd, posix=False)
+        except ValueError:
+            parts = cmd.strip().split()
+        for part in parts:
+            cleaned = part.strip('"').strip("'")
+            if cleaned.lower().endswith(".py"):
+                scripts.append(cleaned)
     return scripts
 
 
@@ -97,7 +111,7 @@ def _check_project(repo_root: Path) -> list[CheckResult]:
             )
         )
 
-    # 2. Stale capability-graph rule check
+    # 2. Stale legacy rule check
     stale_rule = agents_dir / "rules" / "buddhi-mcp.md"
     if stale_rule.is_file():
         results.append(
@@ -128,8 +142,7 @@ def _check_project(repo_root: Path) -> list[CheckResult]:
                         + ", ".join(shadowed)
                     ),
                     fix=(
-                        f"Remove .agents/skills/{shadowed[0]} "
-                        "(Antigravity owns built-in commands)."
+                        f"Remove .agents/skills/{shadowed[0]} (Antigravity owns built-in commands)."
                     ),
                 )
             )
@@ -198,7 +211,7 @@ def _check_project(repo_root: Path) -> list[CheckResult]:
     if hooks_json.is_file() and hooks_dir.is_dir():
         try:
             data = json.loads(hooks_json.read_text(encoding="utf-8"))
-            if isinstance(data, dict) and isinstance(data.get("hooks"), dict):
+            if isinstance(data, dict) and _iter_hook_handlers(data):
                 results.append(
                     CheckResult(
                         group="project",
@@ -215,7 +228,7 @@ def _check_project(repo_root: Path) -> list[CheckResult]:
                         id="project_hooks",
                         label="Hooks config",
                         status="fail",
-                        detail="hooks.json missing top-level 'hooks' object",
+                        detail="hooks.json contains no valid hook definitions",
                         fix=f"{init_fix} --force",
                     )
                 )
@@ -394,10 +407,7 @@ def _check_tokenwise_and_metrics(repo_root: Path, cfg: BuddhiConfig) -> list[Che
                 id="metrics_db",
                 label="Metrics (DuckDB)",
                 status="pass",
-                detail=(
-                    f"{info.get('events', 0)} events, "
-                    f"spool={info.get('spool_pending', 0)}"
-                ),
+                detail=(f"{info.get('events', 0)} events, spool={info.get('spool_pending', 0)}"),
             )
         )
     else:

@@ -551,7 +551,6 @@ class TokenWiseStore:
             ).fetchone()
         return self._row_to_rule(target) if target is not None else None
 
-
     # --- Two-stage wrapper runs & subagent spans ---
 
     def save_run(

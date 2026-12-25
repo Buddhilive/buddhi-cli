@@ -292,9 +292,7 @@ def test_mcp_code_tools_record_tokens_and_counts(
     exec_buddhi_read(path="src/app/api.py", start_line=1, end_line=10, cwd=str(repo))
 
     store = MetricsStore(buddhi_home / "metrics.duckdb")
-    tools = {
-        (row["tool_or_cmd"], row["action"]): row for row in store.query_tools_cli(days=None)
-    }
+    tools = {(row["tool_or_cmd"], row["action"]): row for row in store.query_tools_cli(days=None)}
 
     assert ("buddhi_search", "") in tools
     assert tools[("buddhi_search", "")]["total_tokens"] > 0

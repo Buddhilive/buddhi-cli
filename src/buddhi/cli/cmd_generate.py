@@ -16,7 +16,7 @@ console = Console()
 
 
 def generate_command(
-    path: Path | None = typer.Argument(None, help="Repository root (defaults to cwd)."),
+    path: Path | None = typer.Argument(None, help="Repository root (defaults to cwd)."),  # noqa: B008
     as_json: bool = typer.Option(False, "--json", help="Emit JSON summary."),
     full: bool = typer.Option(False, "--full", help="Force full rebuild instead of incremental."),
     no_git_history: bool = typer.Option(

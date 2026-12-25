@@ -2,8 +2,10 @@
 """Antigravity lifecycle hook: autoharness_hook.py
 
 Handles SessionStart, PreToolUse, and Stop events in Google Antigravity:
-- SessionStart: evaluates lifecycle graduation/eviction, consumes last_run.json, injects recall index via injectSteps.
-- PreToolUse: tracks skill use and views; blocks child reflection/curation subagents from writing directly.
+- SessionStart: evaluates lifecycle graduation/eviction, consumes last_run.json,
+  and injects recall index via injectSteps.
+- PreToolUse: tracks skill use and views; blocks child reflection/curation
+  subagents from writing directly.
 - Stop: drains interactive intent queue and provides threshold notifications.
 """
 
@@ -48,9 +50,7 @@ def handle_session_start(root: Path, payload: dict) -> dict:
                 agent_skills[item.name] = sc
 
     # Evaluate lifecycle
-    decision = evaluate_lifecycle(
-        agent_skills, current_request_count=100, layer="project"
-    )
+    decision = evaluate_lifecycle(agent_skills, current_request_count=100, layer="project")
     for arch in decision.archive:
         try:
             archive_skill(skills_dir, arch)
@@ -86,7 +86,9 @@ def handle_session_start(root: Path, payload: dict) -> dict:
             data = json.loads(last_run_file.read_text(encoding="utf-8"))
             landed = len(data.get("landed", []))
             rejected = len(data.get("rejected", []))
-            last_run_summary = f"[AutoHarness] Last promotion: landed {landed}, rejected {rejected} skills."
+            last_run_summary = (
+                f"[AutoHarness] Last promotion: landed {landed}, rejected {rejected} skills."
+            )
         except (OSError, json.JSONDecodeError):
             pass
 
@@ -97,9 +99,7 @@ def handle_session_start(root: Path, payload: dict) -> dict:
         messages.append(index_text)
 
     if messages:
-        return {
-            "injectSteps": [{"systemMessage": {"systemMessage": "\n\n".join(messages)}}]
-        }
+        return {"injectSteps": [{"systemMessage": {"systemMessage": "\n\n".join(messages)}}]}
     return {}
 
 
@@ -109,13 +109,17 @@ def handle_pre_tool_use(root: Path, payload: dict) -> dict:
     tool_name = tool_call.get("name", "")
 
     # Child session write guard
-    is_child = os.environ.get("AUTOHARNESS_CHILD_SESSION") == "1" or payload.get(
-        "subagent"
-    ) in ("reflector", "curator")
+    is_child = os.environ.get("AUTOHARNESS_CHILD_SESSION") == "1" or payload.get("subagent") in (
+        "reflector",
+        "curator",
+    )
     if is_child and tool_name in ("write_file", "edit_file", "Write", "Edit"):
         return {
             "decision": "deny",
-            "reason": "AutoHarness reflection/curation subagents are read-only and must propose mutations via stage_skill.",
+            "reason": (
+                "AutoHarness reflection/curation subagents are read-only "
+                "and must propose mutations via stage_skill."
+            ),
         }
 
     # Usage tracking

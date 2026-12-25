@@ -7,49 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed (Breaking)
-- **Removed capability graph completely and restored per-project `.agents/` skill bootstrap**:
-  - Deleted `src/buddhi/capabilities/`, `src/buddhi/assets/catalog/manifest.json`, `buddhi capabilities`, `buddhi tui`, `src/buddhi/mcp/tools_capabilities.py`, and `src/buddhi/mcp/resources.py`.
-  - Reduced `buddhi-mcp` to 5 tools (`buddhi_graph`, `buddhi_search`, `buddhi_read`, `buddhi_memory`, `tokenwise_recall`) with zero MCP resources.
-  - Restored `v1.1.0` skills and 10 specialist agents into `src/buddhi/assets/bootstrap/` (removing SDD, doc-generation, `rtk`, and `quick-plan` skills), added `tokenwise`, `plan-checklist`, `grill-interview-prompts`, and `code-navigation`, specialized `terminal-runner` for TokenWise, and replaced `.agents/rules/buddhi-mcp.md` with `.agents/rules/buddhi.md`.
-  - Made `buddhi init` non-destructive by default (skip existing files unless `--force`; `--dry-run` previews changes) while automatically removing stale `.agents/rules/buddhi-mcp.md` and unmodified legacy SDD skills/templates.
-  - Re-scoped `buddhi metrics` (DuckDB) to CLI + code-graph/memory/TokenWise MCP tool analytics (removed `capability_invocations` table and capability KPIs).
-  - Repurposed `buddhi doctor` to verify per-project `.agents/`, code-graph DB, TokenWise/metrics health, and optional LiteRT-LM / Gemma availability for TokenWise.
-- **Removed SDD workflow & pivoted to Google Antigravity native `/plan` and `/grill-me` support**:
-  - Removed `buddhi sdd` CLI commands, `src/buddhi/sdd/`, the 6 SDD-only skills (`specify`, `spec-plan`, `spec-tasks`, `implement`, `close-spec`, `handoff-spec`), and legacy SDD templates.
-  - Kept `review` and `verify` as general graph-hosted skills (no longer pinned on disk).
-  - Replaced SDD phases with canonical Antigravity phases (`plan`, `grill`, `build`, `verify`, `review`), retaining one-release legacy aliases (`specify -> plan`, `implement -> build`, `grill-me -> grill`).
-  - Added graph workflows `plan-support` and `grill-me-support`, plus lean skills `plan-checklist` and `grill-interview-prompts`, and `phase_entrypoints` in `buddhi://capabilities/index`.
-  - `buddhi init` now installs zero skills or templates on disk—only the single always-on master rule `.agents/rules/buddhi-mcp.md` (≤ 250 tokens), lean hooks, `mcp_config.json`, and `memory/`.
-  - Legacy SDD skills and templates in existing repos are purged by `buddhi init` only when their SHA-256 matches bundled copies; modified copies are preserved with a warning.
-
-## [2.0.0] - 2026-12-21
+## [2.0.0] - 2026-12-25
 
 ### Added
-- **SQLite + `sqlite-vec` Core Substrate (`src/buddhi/core/`)**:
-  - Added `.buddhi/core.db` (WAL mode, `busy_timeout=5000`, `BEGIN IMMEDIATE` transactions, `foreign_keys=ON`) alongside the unchanged Schema v2 `.buddhi/graphs/tree-graph.db`.
-  - Added `sync_code_graph_to_core` and `sync_capabilities_to_core` projectors (`src/buddhi/core/graph_sync.py`) indexing code symbols, `.agents/skills/`, `.agents/agents/`, and MCP tools.
-  - Added two-phase lazy tool attention (`ToolVectorStore` + LRU `LazySchemaLoader` in `src/buddhi/core/tool_attention.py`).
-  - Added MemGPT-style 8,000-token context paging manager (`src/buddhi/core/context_manager.py`) with 70% warning (`5600`) and 95% eviction/summarization (`7600`).
-  - Added A-MEM / Mem0 linked memory engine with soft superseding and OKF v0.2 bridge (`src/buddhi/core/memory_engine.py`).
-- **LiteRT-LM Daemon, `/goal` Loop & `buddhi-mcp` v2 Tools (`src/buddhi/daemon/`, `src/buddhi/mcp/`)**:
-  - Added Gemma 4 E4B `LiteRTLMAdapter` and deterministic `MockLiteRTAdapter` (`src/buddhi/daemon/litert_adapter.py`).
-  - Added `GoalRunner` `/goal` verification loop with RTK compression, patch safety validation, and bounded escalation digest (`src/buddhi/daemon/goal_loop.py`).
-  - Added loopback JSON-RPC 2.0 HTTP/WebSocket daemon (`buddhi daemon start|stop|status`) and headless worker (`buddhi exec --json`).
-  - Added 4 new `buddhi-mcp` tools while preserving all v1 tools: `buddhi_attention_route`, `buddhi_load_schema`, `buddhi_memory_recall`, and `buddhi_delegate_task`.
-- **Multi-Surface Clients (`src/buddhi/tui/`, `web-ui/`, `desktop/`)**:
-  - Added split-pane Terminal UI (`buddhi tui`) with live 8K context meter, phase-grouped stream log, and `DaemonWSClient`.
-  - Added Angular 22 Web UI (`web-ui/`) with Dashboard, Memory & Graph Explorer, and Task Trace views meeting WCAG 2.2 AA static gates.
-  - Added build-from-source Tauri v2 Desktop wrapper (`desktop/`) managing `buddhi daemon` as a sidecar.
-- **Phase 5 Verification & E2E Test Suites (`tests/e2e/`)**:
-  - Added `tests/e2e/test_lazy_attention_savings.py` verifying `>=70%` per-turn schema token reduction across `>=30` capability nodes.
-  - Added `tests/e2e/test_delegation_contract.py` verifying both `passed` and bounded `escalated` contracts with opt-in `@pytest.mark.live_litert`.
-  - Added `tests/e2e/test_multi_surface_concurrency.py` verifying concurrent TUI, Web UI, Desktop, and `buddhi-mcp` clients alongside `sync_code_graph_to_core` with zero `SQLITE_BUSY` errors.
-  - Registered `live_litert` and `live_desktop` custom pytest markers in `pyproject.toml`.
+- **TokenWise Output Compression & Self-Evolving Context (`src/buddhi/tokenwise/`)**:
+  - Added local output compression, omitted-line recall storage (`.buddhi/tokenwise.db`), token-saving metrics reporting, and rule evolution with optional LiteRT-LM / Gemma synthesis.
+  - Added `buddhi tokenwise` CLI commands and `tokenwise_recall` MCP tool.
+  - Added `tokenwise_hook.py` lifecycle hook and specialized `terminal-runner` subagent for verbose commands.
+- **Google Antigravity Native `/plan` and `/grill-me` Support**:
+  - Added `plan-checklist`, `grill-interview-prompts`, `code-navigation`, and `tokenwise` skills in `src/buddhi/assets/bootstrap/`.
+  - Enforced reserved native command checks so Buddhi never shadows built-in `/plan` or `/grill-me`.
+- **Health Checks & Analytics (`buddhi doctor`, `buddhi metrics`)**:
+  - Added `buddhi doctor` read-only diagnostics verifying `.agents/` assets, hooks, MCP config, code graph DB, TokenWise/metrics stores, and optional LiteRT-LM availability.
+  - Added optional DuckDB invocation analytics (`[metrics]`) and Textual metrics dashboard (`[tui]`) scoped to CLI + MCP tool usage.
+- **Initialization Flags (`buddhi init`)**:
+  - Added `--dry-run`, `--force`, `--no-graph`, and `--minimal` bootstrap modes.
+  - Non-destructive by default: skips existing files unless `--force` and never overwrites project memory.
 
-### Changed
-- Bumped package version from `1.1.0` to `2.0.0`.
-- Added optional dependency extras in `pyproject.toml`: `[core]`, `[daemon]`, `[tui]`, and `[all]`.
+### Changed (Breaking)
+- **Removed capability graph and restored per-project `.agents/` skill bootstrap**:
+  - Removed the capability graph database and MCP resources; reduced `buddhi-mcp` to 5 tools (`buddhi_graph`, `buddhi_search`, `buddhi_read`, `buddhi_memory`, `tokenwise_recall`).
+  - Restored skills and 10 specialist agents into `src/buddhi/assets/bootstrap/`, replacing `.agents/rules/buddhi-mcp.md` with `.agents/rules/buddhi.md`.
+  - Automatically removes stale `.agents/rules/buddhi-mcp.md` and unmodified legacy SDD skills/templates during `buddhi init` (preserving modified copies with a warning).
+- **Removed SDD workflow**:
+  - Removed `buddhi sdd` CLI commands, `src/buddhi/sdd/`, SDD-only skills, and legacy SDD templates.
+- **Version & Packaging**:
+  - Bumped package version from `1.1.0` to `2.0.0`.
+  - Updated optional dependency extras in `pyproject.toml` to `[metrics]`, `[tui]`, and `[dev]`.
+  - Pointed package `readme` metadata to `README.md`.
 
 ## [1.0.0] - 2026-10-30
 

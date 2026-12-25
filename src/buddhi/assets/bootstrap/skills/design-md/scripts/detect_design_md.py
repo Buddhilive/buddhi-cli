@@ -2,7 +2,8 @@
 """Cross-platform repository design facts detector, DESIGN.md generator and linter.
 
 Usage:
-    python scripts/detect_design_md.py [--root PATH] [--diff] [--apply] [--lint] [--json] [--aesthetic PROSE]
+    python scripts/detect_design_md.py [--root PATH] [--diff] [--apply]
+        [--lint] [--json] [--aesthetic PROSE]
 """
 
 from __future__ import annotations
@@ -40,7 +41,9 @@ except ImportError:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Inspect repository facts, create or update DESIGN.md, and run WCAG contrast linting."
+        description=(
+            "Inspect repository facts, create or update DESIGN.md, and run WCAG contrast linting."
+        )
     )
     parser.add_argument(
         "--root",
@@ -117,9 +120,7 @@ def main() -> int:
 
     # If --lint is requested, validate final content (or existing file)
     lint_report = lint_design_md(
-        existing_content
-        if (args.lint and not args.apply and not is_new)
-        else final_content
+        existing_content if (args.lint and not args.apply and not is_new) else final_content
     )
 
     if args.json:
@@ -160,13 +161,7 @@ def main() -> int:
             for w in lint_report.warnings:
                 print(f"  [WARN] {w}")
         for cf in lint_report.contrast_findings:
-            mark = (
-                "PASS"
-                if cf.status == "PASS"
-                else "FAIL"
-                if cf.status == "FAIL"
-                else "SKIP"
-            )
+            mark = "PASS" if cf.status == "PASS" else "FAIL" if cf.status == "FAIL" else "SKIP"
             print(
                 f"  [{mark}] {cf.fg_key} ({cf.fg_hex}) on {cf.bg_key} ({cf.bg_hex}) -> {cf.ratio}:1"
             )
@@ -203,17 +198,14 @@ def main() -> int:
     print(
         f"UI Surface Detected: {facts.has_ui_surface} (framework: {facts.framework or 'generic'})"
     )
-    print(
-        f"Source Files Found: {', '.join(facts.source_files) if facts.source_files else 'None'}"
-    )
+    print(f"Source Files Found: {', '.join(facts.source_files) if facts.source_files else 'None'}")
     print(f"Color Tokens Extracted: {len(facts.tokens.colors)}")
     if is_new:
-        print(
-            "\nDESIGN.md does not exist. Run with --apply to create it, or --diff to preview."
-        )
+        print("\nDESIGN.md does not exist. Run with --apply to create it, or --diff to preview.")
     elif has_changes:
         print(
-            "\nChanges detected in design system tokens. Run with --diff to inspect, or --apply to update."
+            "\nChanges detected in design system tokens. "
+            "Run with --diff to inspect, or --apply to update."
         )
     else:
         print("\nDESIGN.md is up to date.")
