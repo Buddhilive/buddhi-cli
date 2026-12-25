@@ -24,7 +24,7 @@ Read-only: you produce a plan section, never code.
 ## Before planning
 
 - Consult `.agents/memory/` and `.agents/agent-memory/` for project conventions and domain decisions.
-- Consult `.buddhi/docs/` and use Buddhi MCP tools (`buddhi_search`, `buddhi_read`, via the `okf-context` skill) or `.buddhi/graphs/tree-graph.db`. Find the existing auth mechanism, trust boundaries, and where user input currently enters the system. A new feature usually extends an existing boundary instead of needing a new one.
+- Consult the code graph (`buddhi_search`/`buddhi_read`) and use Buddhi MCP tools (`buddhi_search`, `buddhi_read`, via the `okf-context` skill) or `.buddhi/graphs/tree-graph.db`. Find the existing auth mechanism, trust boundaries, and where user input currently enters the system. A new feature usually extends an existing boundary instead of needing a new one.
 
 ## What to cover
 

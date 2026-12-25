@@ -1,15 +1,5 @@
-from __future__ import annotations
+"""BuddhiAI CLI v2.0.0 — Local-first skills, code graph, memory, and TokenWise harness."""
 
-from importlib.metadata import PackageNotFoundError, version
+__version__ = "2.0.0"
 
-try:
-    __version__ = version("buddhi-ai")
-except PackageNotFoundError:
-    try:
-        __version__ = version("buddhi")
-    except PackageNotFoundError:
-        __version__ = "1.0.0"
-
-from buddhi.cli import main
-
-__all__ = ["__version__", "main"]
+__all__ = ["__version__"]

@@ -13,7 +13,7 @@ Use an unprimed subagent as a second set of eyes before accepting visual work. T
 2. Keep native-size evidence and create supplementary 2x-4x crops for every key feature plus the full screenshot. Include complete endpoints and fades, and check crop bounds after geometry changes. Crop selected units, city stacks, flags, shadows, selection rings, labels, icons, roads, terrain, water, and artifact-prone areas. If the complaint mentions `"too faint"`, `"wrong order"`, or `"not in perspective"`, the crop is mandatory.
 3. Start one fresh explorer with `fork_context: false`. Pass only the full images, crops, and a short neutral task. Include the approved reference and user requirements when judging fidelity. Withhold history, implementation details, prior verdicts, and expected answers.
 4. Ask for concrete visible defects with confidence levels. Name likely risk areas: depth ordering, layering, shadows, selection contrast, perspective, flag attachment, label readability, and blur. Also check scale, lighting, artifacts, missing models, terrain, roads, water, and scan readability.
-5. Run the returned critique through `buddhi scripts receipts`. Strike or re-measure any number lacking a command or any file the critic named without writing.
+5. Run the returned critique through manual receipt check. Strike or re-measure any number lacking a command or any file the critic named without writing.
 6. Compare the subagent critique against your own inspection. Treat overlap as high-priority evidence, and treat novel high-confidence findings as bugs to inspect.
 7. Record actionable findings in the spec, visual report, or next task plan before accepting the screenshot.
 
@@ -56,7 +56,7 @@ A number in a critique is either a **receipt or a guess**, and both look identic
 
 - **Match the tool surface to the output contract.** Before starting the subagent, check which tool produces each claim you requested. A judge with images and no shell can only report what it sees.
 - **A number without its command is not a finding.** Every quantity must arrive with the command and output that produced it. Strike findings that fail this check.
-- **Check, do not trust the verifier's eye.** Run `buddhi scripts receipts <report.md>` before reading findings. The command exits nonzero on unbacked numbers or missing files. Remember what each check proves: the file check proves disk existence and sha256, whereas the number check only checks attribution in text.
+- **Check, do not trust the verifier's eye.** Run manual receipt check before reading findings. The command exits nonzero on unbacked numbers or missing files. Remember what each check proves: the file check proves disk existence and sha256, whereas the number check only checks attribution in text.
 - **Ordinal words are still findings, while numbers are not.** `"Clearly darker"`, `"roughly a third of the panel"`, and `"the left edge is cut off"` are honest visual findings.
 - **Keep measurement separate.** When words justify numbers, measure yourself with `compare-screenshots` or rerun a critic with shell access. Never ask the same author to double-check its own figures.
 

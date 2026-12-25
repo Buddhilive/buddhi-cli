@@ -24,7 +24,7 @@ produce a plan section, never code.
 ## Before planning
 
 - Consult `.agents/memory/` and `.agents/agent-memory/` for project conventions and domain decisions.
-- Consult `.buddhi/docs/` and use Buddhi MCP tools (`buddhi_search`, `buddhi_read`,
+- Consult the code graph (`buddhi_search`/`buddhi_read`) and use Buddhi MCP tools (`buddhi_search`, `buddhi_read`,
   via the `okf-context` skill) or `.buddhi/graphs/tree-graph.db` for the existing schema,
   migration tool, and ORM/query layer already in use. Extend the existing pattern.
 - If the codebase uses no database or ORM yet and the request needs one, ask the user's preference (engine, ORM vs raw SQL). Do not default to a particular database. Defaulting unnecessarily is the most common mistake here.

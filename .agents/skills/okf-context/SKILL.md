@@ -1,37 +1,29 @@
 ---
 name: okf-context
-description: Use the codebase's generated OKF documentation under .buddhi/docs/ and Buddhi MCP code-graph tools as the first source of truth before reading raw source files.
+description: Use the codebase's Buddhi MCP code-graph and OKF memory tools as the first source of truth before reading raw source files.
 when_to_use: "Whenever you need to explain, navigate, search, or reason about how this codebase works, before grepping or reading raw source files."
-allowed-tools: view_file, grep_search
-version: 1.1.0
+version: 2.0.0
 ---
 
-# Prefer OKF docs and Buddhi MCP tools over reading raw source
+# Prefer Buddhi MCP code-graph & memory tools over reading raw source
 
-This codebase has machine-generated, dependency-aware documentation under
-`.buddhi/docs/` in Open Knowledge Format (OKF) markdown. A connected Buddhi MCP
-server also provides graph-aware code search and reading. Reading these first is
-cheaper and more reliable than deriving understanding from raw source every time.
+A connected Buddhi MCP server provides graph-aware code search, focused file reading,
+and Open Knowledge Format (OKF) project memory under `.agents/memory/`. Reading these
+first is cheaper and more reliable than deriving understanding from raw source every time.
 
 ## How to use it
 
-1. **Check OKF documentation**: Start at `.buddhi/docs/index.md` to see the documented
-   modules. Descend into each relevant subdirectory's `index.md`, and open concept `.md` files to inspect module summaries, entities, and call relationships.
+1. **Check project memory**: Call `buddhi_memory(action="list")` or `buddhi_memory(action="search", query="...")` to recall relevant conventions, decisions, and feedback.
 2. **Query the code graph via MCP tools**:
-   - **`buddhi_search(query, mode="full"|"signatures"|"map")`**:
+   - **`buddhi_graph(action="architecture")`**: Get community clusters and hub nodes.
+   - **`buddhi_search(query, mode="graph", k_hops=2, token_budget=1200)`**:
      Use this for structural questions ("what calls this", "what depends on this",
-     or finding symbols and architectural components). It runs community-aware,
-     topology-driven retrieval across the code graph.
-   - **`buddhi_read(filepath, mode="auto"|"signatures"|"map", budget=4000)`**:
-     Use this to inspect source files with AST pruning and entropy filtering. It
-     stays within token budget while preserving structure and type signatures.
-3. **Safe fallback**: If the Buddhi MCP server is inactive or docs are missing or
-   stale, query `.buddhi/graphs/tree-graph.db` or `tree-graph.json` directly, or
-   read raw source files.
-4. **Maintain freshness**: If you generate or change code and make existing OKF
-   docs stale, suggest running `/document-codebase` (see the
-   `repoagent-doc-generation` skill) to refresh the docs and graph.
+     or finding symbols and architectural components). If `abstained: true`, retry with
+     `mode="text"`.
+   - **`buddhi_read(path, symbol="...", start_line=..., end_line=...)`**:
+     Use this to inspect focused symbol ranges or line slices strictly inside the repo.
+3. **Safe fallback**: If the Buddhi MCP server is inactive or the graph is stale,
+   call `buddhi_graph(action="index")` or run `buddhi generate`.
 
-Never treat an OKF doc as authoritative over the actual source code. It is a
-cache of understanding, not ground truth. When the two conflict, the source wins
-and the doc needs regeneration.
+Never treat memory or graph caches as authoritative over actual source code. When the
+two conflict, source wins and the graph should be re-indexed.

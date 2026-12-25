@@ -24,7 +24,7 @@ section, never code.
 ## Before planning
 
 - Consult `.agents/memory/` and `.agents/agent-memory/` for project conventions and domain decisions.
-- Consult `.buddhi/docs/` and use Buddhi MCP tools (`buddhi_search`, `buddhi_read`, via the `okf-context` skill) or `.buddhi/graphs/tree-graph.db`. Find existing service and module boundaries, the request/response shape already in use, and existing error-handling conventions. Extend them instead of introducing a second pattern next to them.
+- Consult the code graph (`buddhi_search`/`buddhi_read`) and use Buddhi MCP tools (`buddhi_search`, `buddhi_read`, via the `okf-context` skill) or `.buddhi/graphs/tree-graph.db`. Find existing service and module boundaries, the request/response shape already in use, and existing error-handling conventions. Extend them instead of introducing a second pattern next to them.
 - Check `.agents/skills/` for a folder matching the project's actual backend framework or language pack. Defer to it when present. Otherwise ask the user if the stack is not obvious from the codebase.
 
 ## What to cover

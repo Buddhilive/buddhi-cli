@@ -9,7 +9,7 @@ Create or update the repository's `AGENTS.md` file using real project manifests 
 
 `AGENTS.md` gives coding agents operational context on environment setup, build, test, and lint commands, plus pointers to skills and docs. Research by the Agentic AI Foundation (July 2026) found that a concise `AGENTS.md` stops command failure loops. It cut diff sizes by 26%, wall clock time by 27%, and tokens by 25%.
 
-Keep the top-level `AGENTS.md` concise (~12 lines). Place detailed runbooks in `.agents/skills/` and codebase architecture in `.buddhi/docs/`.
+Keep the top-level `AGENTS.md` concise (~12 lines). Place detailed runbooks in `.agents/skills/` and codebase architecture in `.agents/memory/`.
 
 ## Steps
 

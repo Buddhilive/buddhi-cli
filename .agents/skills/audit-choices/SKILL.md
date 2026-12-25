@@ -28,7 +28,7 @@ Two ways in, same audit:
 
 ## The Choices Ledger
 
-Keep a dedicated file beside the plan: `choices.md` (`.buddhi/.buddhi/specs/<branch>/<branch>/choices.md` when a spec owns the work). Write one entry per audited choice:
+Keep a dedicated file beside the plan: `choices.md` (beside `.buddhi/plans/<slug>.md` when a plan owns the work). Write one entry per audited choice:
 
 - **When**: pass or commit where it landed.
 - **The choice**: a one-line headline, followed by the ELI5 scenario (trigger, current behavior, unbuilt alternative) with terms defined in place.

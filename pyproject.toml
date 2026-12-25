@@ -1,86 +1,67 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
 [project]
 name = "buddhi-ai"
-version = "1.1.0"
-description = "Turn a codebase into a code graph and a grounded AI coding agent harness."
+version = "2.0.0"
+description = "Local-first skills, code graph, OKF memory, and TokenWise harness for coding agents"
 readme = "README.md"
-license = "MIT"
-license-files = ["LICENSE"]
-authors = [{ name = "Buddhi Kavindra", email = "info@buddhilive.com" }]
-keywords = [
-    "ai",
-    "agent",
-    "cli",
-    "code-graph",
-    "codebase-analysis",
-    "static-analysis",
-    "tree-sitter",
-    "antigravity",
-    "developer-tools",
-    "documentation-generator",
-]
-classifiers = [
-    "Development Status :: 5 - Production/Stable",
-    "Environment :: Console",
-    "Intended Audience :: Developers",
-    "Operating System :: OS Independent",
-    "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
-    "Programming Language :: Python :: 3.12",
-    "Programming Language :: Python :: 3.13",
-    "Topic :: Software Development :: Documentation",
-    "Topic :: Software Development :: Code Generators",
-    "Topic :: Utilities",
-]
+license = { text = "MIT" }
 requires-python = ">=3.10"
 dependencies = [
-    "igraph>=1.0.0",
-    "markdown>=3.4.0",
-    "pathspec>=1.1.1",
-    "pelican>=4.9.0",
-    "pyyaml>=6.0",
-    "rich>=15.0.0",
-    "tomli>=2.0.0; python_version < '3.11'",
-    "tree-sitter>=0.26.0",
-    "tree-sitter-c-sharp>=0.23.5",
-    "tree-sitter-go>=0.25.0",
-    "tree-sitter-java>=0.23.5",
-    "tree-sitter-javascript>=0.25.0",
-    "tree-sitter-kotlin>=1.1.0",
-    "tree-sitter-python>=0.25.0",
-    "tree-sitter-rust>=0.24.2",
-    "tree-sitter-swift>=0.7.3",
-    "tree-sitter-typescript>=0.23.2",
-    "typer>=0.27.1",
+    "mcp[cli]>=1.2.0,<2.0.0",
+    "typer>=0.12.0",
+    "pyyaml>=6.0.2",
+    "pathspec>=0.12.0",
+    "rich>=13.9.0",
+    "tree-sitter>=0.24.0",
+    "tree-sitter-language-pack>=0.6.0",
+    "igraph>=0.11.0",
 ]
-
-[project.urls]
-Homepage = "https://www.buddhilive.com"
-Repository = "https://github.com/Buddhilive/buddhi-cli"
-Issues = "https://github.com/Buddhilive/buddhi-cli/issues"
-
-[project.scripts]
-buddhi = "buddhi:main"
-buddhi-mcp = "buddhi.mcp.server:main"
 
 [project.optional-dependencies]
-mcp = ["mcp[cli]>=1.2.0,<2.0.0"]
-
-[build-system]
-requires = ["uv_build>=0.8.15,<0.9.0"]
-build-backend = "uv_build"
-
-[tool.uv.build-backend]
-module-name = "buddhi"
-
-[dependency-groups]
-dev = [
-    "mypy>=2.3.1",
-    "pytest>=9.1.1",
-    "ruff>=0.16.3",
-    "types-markdown",
-    "types-pyyaml>=6.0.12.20260906",
+metrics = [
+    "duckdb>=1.1.0",
 ]
+tui = [
+    "textual>=0.85.0",
+]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+    "ruff>=0.7.0",
+    "mypy>=1.13.0",
+    "types-PyYAML>=6.0.12",
+]
+
+[project.scripts]
+buddhi = "buddhi.cli.app:main"
+buddhi-mcp = "buddhi.mcp.server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/buddhi"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "benchmark: quantitative performance and token-reduction benchmarks",
+    "live_llm: requires local litert-lm serve endpoint",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = false
+warn_unused_ignores = true
+ignore_missing_imports = true
+mypy_path = "src"

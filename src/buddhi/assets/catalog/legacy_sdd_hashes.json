@@ -1,0 +1,45 @@
+{
+  "skills": {
+    "specify": [
+      "e37edaf176fd14ff71c953286247c046d57c4635d95e682cdca14ebcbe224f6a"
+    ],
+    "spec-plan": [
+      "8b5bd429790b86e6aac7adc5fdcf3c98a7d8bce8c10e9c9b58854815feb4654f"
+    ],
+    "spec-tasks": [
+      "243b9c791cc05cf0b3782538118a4a834d74b1fa6de13290119d4bb20e051756"
+    ],
+    "implement": [
+      "6edd40b79f0c15ba7d9d2c30b05f090281d857c75bb6811fa669f97a0d089623"
+    ],
+    "verify": [
+      "f858423f99e67087768a9c747cc4084227f6f30b1b3d9fb266d6e403acd56a41"
+    ],
+    "review": [
+      "64ff6de0b17c523ed0ce3419c6f11ea197e0e67e17ac9c35faef6d47870acbe8"
+    ],
+    "close-spec": [
+      "b43b5c0aa2c2d9d6fb960dadbcd2260e477c06e743873011eb2951a68a4aed9d"
+    ],
+    "handoff-spec": [
+      "c02e213926ba0f83cc8540ea20d516bb26b2d6a1a064af4cafaea7a7f397920c"
+    ]
+  },
+  "templates": {
+    "agents-template.md": [
+      "86d3cf0ddc1484ef19f8e375124b72c9bc738ba9dfddec33a5f409a002ccf189"
+    ],
+    "checklist-template.md": [
+      "1a936ed9479e271dc8f338b612fd15d37c403a03d782c0ed93aea0392e1df6ac"
+    ],
+    "plan-template.md": [
+      "f2a543944ec5dcacdab1e074b4fddb9eebba99e9ced8a4a5765821a616258448"
+    ],
+    "spec-template.md": [
+      "3945437fc35cd30a5b2bf7beea680337c3516826d3efa5a6b92c4a7eca1ba28e"
+    ],
+    "tasks-template.md": [
+      "0b00a91e8e709f720d8619bbfda6d7fe162cf2a724080dffab8621aa4f88edba"
+    ]
+  }
+}

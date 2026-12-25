@@ -30,6 +30,6 @@ you produce a plan section, never code, and never run git commands yourself.
 
 - Branch name and whether the change belongs in one commit or a small sequence. Match how authors committed similar changes here before.
 - Commit message content: explain why the change exists, not a restatement of the diff.
-- Any destructive or hard-to-reverse git operation in the plan (force-push, `reset --hard`, rewriting published history, deleting a branch). State explicitly that it requires user confirmation at execution time, per the `harness-core` rule.
+- Any destructive or hard-to-reverse git operation in the plan (force-push, `reset --hard`, rewriting published history, deleting a branch). State explicitly that it requires user confirmation at execution time, per the `buddhi` rule.
 
 Return one plan section, not a generic git-flow tutorial.

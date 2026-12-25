@@ -81,7 +81,7 @@ Scan for these six mechanical habits before rewriting:
 
 1. Pick the mode (**Strict** or **STE-flavored**).
 2. Read the input text once for meaning before changing any word.
-3. Run a deterministic first pass with `buddhi scripts ste-lint` (via `terminal-runner`, using `--json`, `--baseline N`, or `--disable rule1,rule2` as needed).
+3. Run a deterministic first pass with `references/writing-rules.md` (via `terminal-runner`, using `--json`, `--baseline N`, or `--disable rule1,rule2` as needed).
 4. Rewrite each flagged sentence while preserving every fact, condition, scope qualifier, and hedge/modality. Never add facts not stated in the source.
 5. Output the rewritten text alone by default (plus `Kept as-is:` on one line if you keep a longer phrase for precision). Output a before/after rule table only when the user asks for reasoning.
 6. If the input already complies, state that it complies without forcing changes.
@@ -90,4 +90,4 @@ Scan for these six mechanical habits before rewriting:
 
 - `references/writing-rules.md` — summary of the 9 rule sections and dictionary structure with citations.
 - `examples/before-after.md` — worked examples for rule illustrations and agent outputs.
-- `buddhi scripts ste-lint` — deterministic stdlib-only linter (`--json`, `--baseline`, `--disable`, `--selftest`).
+- `references/writing-rules.md` — deterministic stdlib-only linter (`--json`, `--baseline`, `--disable`, `--selftest`).

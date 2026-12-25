@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-25
+
+### Added
+- **TokenWise Output Compression & Self-Evolving Context (`src/buddhi/tokenwise/`)**:
+  - Added local output compression, omitted-line recall storage (`.buddhi/tokenwise.db`), token-saving metrics reporting, and rule evolution with optional LiteRT-LM / Gemma synthesis.
+  - Added `buddhi tokenwise` CLI commands and `tokenwise_recall` MCP tool.
+  - Added `tokenwise_hook.py` lifecycle hook and specialized `terminal-runner` subagent for verbose commands.
+- **Google Antigravity Native `/plan` and `/grill-me` Support**:
+  - Added `plan-checklist`, `grill-interview-prompts`, `code-navigation`, and `tokenwise` skills in `src/buddhi/assets/bootstrap/`.
+  - Enforced reserved native command checks so Buddhi never shadows built-in `/plan` or `/grill-me`.
+- **Health Checks & Analytics (`buddhi doctor`, `buddhi metrics`)**:
+  - Added `buddhi doctor` read-only diagnostics verifying `.agents/` assets, hooks, MCP config, code graph DB, TokenWise/metrics stores, and optional LiteRT-LM availability.
+  - Added optional DuckDB invocation analytics (`[metrics]`) and Textual metrics dashboard (`[tui]`) scoped to CLI + MCP tool usage.
+- **Initialization Flags (`buddhi init`)**:
+  - Added `--dry-run`, `--force`, `--no-graph`, and `--minimal` bootstrap modes.
+  - Non-destructive by default: skips existing files unless `--force` and never overwrites project memory.
+
+### Changed (Breaking)
+- **Removed capability graph and restored per-project `.agents/` skill bootstrap**:
+  - Removed the capability graph database and MCP resources; reduced `buddhi-mcp` to 5 tools (`buddhi_graph`, `buddhi_search`, `buddhi_read`, `buddhi_memory`, `tokenwise_recall`).
+  - Restored skills and 10 specialist agents into `src/buddhi/assets/bootstrap/`, replacing `.agents/rules/buddhi-mcp.md` with `.agents/rules/buddhi.md`.
+  - Automatically removes stale `.agents/rules/buddhi-mcp.md` and unmodified legacy SDD skills/templates during `buddhi init` (preserving modified copies with a warning).
+- **Removed SDD workflow**:
+  - Removed `buddhi sdd` CLI commands, `src/buddhi/sdd/`, SDD-only skills, and legacy SDD templates.
+- **Version & Packaging**:
+  - Bumped package version from `1.1.0` to `2.0.0`.
+  - Updated optional dependency extras in `pyproject.toml` to `[metrics]`, `[tui]`, and `[dev]`.
+  - Pointed package `readme` metadata to `README.md`.
+
 ## [1.0.0] - 2026-10-30
 
 ### Added

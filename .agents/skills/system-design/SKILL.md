@@ -16,7 +16,7 @@ expects of generated code. This skill applies it to the decision itself.
 
 ## How to use it
 
-1. Pull the real constraints. Read `.buddhi/docs/` and query the code graph
+1. Pull the real constraints. Read `.agents/memory/` and query the code graph
    (see `okf-context`) for the touched subsystem. Inspect its current
    boundaries and dependencies instead of assuming generic constraints.
 2. List 2-3 real alternatives grounded in what this codebase already does or

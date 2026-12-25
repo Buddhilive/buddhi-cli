@@ -15,7 +15,7 @@ version: 1.0.0
 - Load together with the `antislop` skill whenever the task builds or edits UI. The core holds the mechanism (the purpose test, the three tiers, the Delivery Gate). This skill holds the human-side depth: the parts of a UI that exclude people with different eyes, hands, and setups.
 - Every entry has the same shape: **Tell** (the pattern), **Why** (who it excludes, and why it reads as unfinished), and **Fix** (what to do instead). Each entry cites the governing core rule as R-XX.
 - Accessibility is not a checklist of extras bolted on at the end. It is part of the core promise that "the UI holds up" (C-4). The Delivery Gate in the core remains the gate. The "Human Skill Checklist" at the end of this file is the supplement to run alongside it.
-- The contrast checker (formula + reference table + script) lives in this skill (and in `buddhi scripts contrast`). Use it for every color pairing you cannot verify by eye.
+- The contrast checker (formula + reference table + script) lives in this skill (and in WCAG contrast checks). Use it for every color pairing you cannot verify by eye.
 - This skill keeps only the mobile details that exclude people: zooming, and the on-screen keyboard.
 
 ## Color & Contrast
@@ -48,15 +48,15 @@ version: 1.0.0
 
 The home of the contrast checker. Three layers, from most to least convenient:
 
-**The script.** When a script runtime is available and the file is present, run it instead of computing by hand. The Buddhi CLI includes it (`buddhi scripts contrast`) and exposes it to agents via the `check_contrast` tool in the Buddhi MCP server, so it works without manual math:
+**Contrast verification.** Use your browser DevTools or a WCAG contrast checker to verify ratios against the reference table below:
 
-```bash
-buddhi scripts contrast "#FFFFFF" "#777777"
+```text
+# Example: "#FFFFFF" on "#777777"
 # normal text: FAIL (4.48 < 4.5)
 # large text:  PASS (4.48 >= 3.0)
 ```
 
-`buddhi scripts contrast --selftest` re-verifies the reference table below against the formula. The script exists so agents stop hallucinating AA. It takes two hex colors and prints the ratio and the verdict for both text sizes. If the `buddhi` command is unavailable, the formula and table below are complete on their own. Never block on the script.
+The formula and table below are complete on their own. Never guess a contrast ratio without checking it.
 
 **The formula (WCAG 2.x).**
 
