@@ -6,9 +6,7 @@
         "-m",
         "buddhi.mcp.server",
         "--root",
-        "C:\\DevDojo\\Buddhi\\buddhi-cli",
-        "--capabilities-db",
-        "C:\\Users\\Buddhi\\.buddhi\\capabilities.db"
+        "C:\\DevDojo\\Buddhi\\buddhi-cli"
       ]
     }
   }

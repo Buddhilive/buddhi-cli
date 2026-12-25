@@ -1,8 +1,6 @@
-"""DuckDB-backed capability graph and tool invocation metrics."""
+"""DuckDB-backed CLI and MCP tool invocation metrics."""
 
 from buddhi.metrics.models import (
-    INVOCATION_ROLES,
-    CapabilityInvocation,
     MetricEvent,
     is_duckdb_available,
 )
@@ -14,8 +12,6 @@ from buddhi.metrics.store import (
 )
 
 __all__ = [
-    "INVOCATION_ROLES",
-    "CapabilityInvocation",
     "MetricEvent",
     "MetricsStore",
     "get_process_session_id",

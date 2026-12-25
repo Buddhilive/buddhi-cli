@@ -17,7 +17,7 @@ console = Console()
 err_console = Console(stderr=True)
 
 metrics_app = typer.Typer(
-    help="Inspect DuckDB capability graph & tool invocation analytics.",
+    help="Inspect DuckDB CLI & MCP tool invocation analytics (code graph, memory, TokenWise).",
     invoke_without_command=True,
 )
 
@@ -33,7 +33,6 @@ def _open_store(metrics_db: Path | None = None) -> MetricsStore:
 
 def _print_rich_summary(store: MetricsStore, *, days: int | None, repo_id: str | None) -> None:
     overview = store.query_overview(days=days, repo_id=repo_id)
-    caps = store.query_top_capabilities(days=days, repo_id=repo_id, limit=15)
     tools = store.query_tools_cli(days=days, repo_id=repo_id)
 
     kpi = Table(title="Buddhi Metrics Summary", show_header=True)
@@ -47,31 +46,8 @@ def _print_rich_summary(store: MetricsStore, *, days: int | None, repo_id: str |
         f"{overview['avg_duration_ms']:.1f} / {overview['p95_duration_ms']:.1f}",
     )
     kpi.add_row("Estimated tokens", f"{overview['total_tokens']:,}")
-    kpi.add_row("Gated capabilities", str(overview["total_gated"]))
-    kpi.add_row("Unique capabilities touched", str(overview["unique_capabilities"]))
     kpi.add_row("Unique repos", str(overview["unique_repos"]))
     console.print(kpi)
-
-    if caps:
-        cap_tbl = Table(title="Top Capabilities", show_header=True)
-        cap_tbl.add_column("Capability", style="green")
-        cap_tbl.add_column("Type")
-        cap_tbl.add_column("Matched", justify="right")
-        cap_tbl.add_column("Loaded", justify="right")
-        cap_tbl.add_column("Dep", justify="right")
-        cap_tbl.add_column("Gated", justify="right")
-        cap_tbl.add_column("Total", justify="right")
-        for c in caps:
-            cap_tbl.add_row(
-                c["cap_name"],
-                c["cap_type"],
-                str(c["matched"]),
-                str(c["loaded"]),
-                str(c["dependency"]),
-                str(c["gated"]),
-                str(c["total"]),
-            )
-        console.print(cap_tbl)
 
     if tools:
         tool_tbl = Table(title="Tools & CLI", show_header=True)
@@ -126,7 +102,6 @@ def metrics_main(
         payload = {
             "status": store.status(),
             "overview": store.query_overview(days=days_arg, repo_id=repo_arg),
-            "top_capabilities": store.query_top_capabilities(days=days_arg, repo_id=repo_arg),
             "queries": store.query_queries(days=days_arg, repo_id=repo_arg),
             "tools_cli": store.query_tools_cli(days=days_arg, repo_id=repo_arg),
         }

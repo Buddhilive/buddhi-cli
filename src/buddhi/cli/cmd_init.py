@@ -1,7 +1,8 @@
-"""Typer CLI command: `buddhi init` (global seeding, safe migration, minimal bootstrap)."""
+"""Typer CLI command: `buddhi init` (non-destructive per-project `.agents/` bootstrap)."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -12,14 +13,44 @@ from typing import Any
 import typer
 from rich.console import Console
 
-from buddhi.capabilities.catalog import BOOTSTRAP_DIR, seed_global_catalog
-from buddhi.capabilities.migrate import migrate_legacy_agents
-from buddhi.capabilities.store import CapabilityStore
 from buddhi.cli.ui import print_init_summary, render_banner
 from buddhi.codegraph.builder import build_code_graph
-from buddhi.core.config import load_config
+from buddhi.core.config import (
+    LEGACY_SDD_SKILLS,
+    LEGACY_SDD_TEMPLATES,
+    STALE_RULES,
+)
+from buddhi.core.models import InitReport
 
 console = Console()
+
+BOOTSTRAP_DIR: Path = Path(__file__).resolve().parent.parent / "assets" / "bootstrap"
+LEGACY_HASHES_PATH: Path = (
+    Path(__file__).resolve().parent.parent / "assets" / "catalog" / "legacy_sdd_hashes.json"
+)
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _load_legacy_hashes() -> dict[str, dict[str, list[str]]]:
+    if not LEGACY_HASHES_PATH.is_file():
+        return {"skills": {}, "templates": {}}
+    try:
+        data = json.loads(LEGACY_HASHES_PATH.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return {
+                "skills": dict(data.get("skills") or {}),
+                "templates": dict(data.get("templates") or {}),
+            }
+    except (OSError, ValueError):
+        pass
+    return {"skills": {}, "templates": {}}
 
 
 def _append_unique_lines(file_path: Path, lines: list[str]) -> None:
@@ -35,7 +66,120 @@ def _append_unique_lines(file_path: Path, lines: list[str]) -> None:
     file_path.write_text("\n".join(combined).rstrip() + "\n", encoding="utf-8")
 
 
-def _merge_mcp_config(agents_dir: Path, repo_root: Path, global_db: Path) -> None:
+def _cleanup_legacy_and_stale(agents_dir: Path, report: InitReport, *, dry_run: bool) -> None:
+    """Remove stale capability-graph rule and unmodified legacy SDD skills/templates."""
+    hashes = _load_legacy_hashes()
+
+    # 1. Remove stale capability-graph rule(s)
+    rules_dir = agents_dir / "rules"
+    if rules_dir.is_dir():
+        for name in sorted(STALE_RULES):
+            target = rules_dir / name
+            if target.is_symlink():
+                report.skipped_symlinks.append(str(target.relative_to(agents_dir)))
+                continue
+            if target.is_file():
+                rel = target.relative_to(agents_dir).as_posix()
+                report.removed.append(rel)
+                if not dry_run:
+                    target.unlink()
+
+    # 2. Purge legacy SDD skills only if SKILL.md hash matches bundled copy
+    skills_dir = agents_dir / "skills"
+    skill_hashes = hashes.get("skills", {})
+    if skills_dir.is_dir():
+        for skill_name in sorted(LEGACY_SDD_SKILLS):
+            skill_dir = skills_dir / skill_name
+            if not skill_dir.exists() and not skill_dir.is_symlink():
+                continue
+            if skill_dir.is_symlink():
+                report.skipped_symlinks.append(f"skills/{skill_name}")
+                continue
+            # Keep skills intentionally restored in current bootstrap (e.g. verify, review)
+            if (BOOTSTRAP_DIR / "skills" / skill_name).is_dir():
+                continue
+            skill_md = skill_dir / "SKILL.md"
+            if not skill_md.is_file() or skill_md.is_symlink():
+                continue
+            digest = _sha256_file(skill_md)
+            known = set(skill_hashes.get(skill_name, []))
+            rel = f"skills/{skill_name}"
+            if digest in known:
+                report.removed.append(rel)
+                if not dry_run:
+                    shutil.rmtree(skill_dir)
+            else:
+                report.preserved.append(rel)
+                report.warnings.append(
+                    f"Preserved modified legacy SDD skill `{rel}` (hash mismatch)."
+                )
+
+    # 3. Purge legacy SDD templates only if hash matches bundled copy
+    templates_dir = agents_dir / "templates"
+    tpl_hashes = hashes.get("templates", {})
+    if templates_dir.is_dir():
+        for tpl_name in sorted(LEGACY_SDD_TEMPLATES):
+            tpl_file = templates_dir / tpl_name
+            if not tpl_file.exists() and not tpl_file.is_symlink():
+                continue
+            if tpl_file.is_symlink():
+                report.skipped_symlinks.append(f"templates/{tpl_name}")
+                continue
+            digest = _sha256_file(tpl_file)
+            known = set(tpl_hashes.get(tpl_name, []))
+            rel = f"templates/{tpl_name}"
+            if digest in known:
+                report.removed.append(rel)
+                if not dry_run:
+                    tpl_file.unlink()
+            else:
+                report.preserved.append(rel)
+                report.warnings.append(
+                    f"Preserved modified legacy SDD template `{rel}` (hash mismatch)."
+                )
+        if not dry_run:
+            try:
+                if templates_dir.is_dir() and not any(templates_dir.iterdir()):
+                    templates_dir.rmdir()
+            except OSError:
+                pass
+
+
+def _sync_bootstrap_assets(
+    agents_dir: Path,
+    report: InitReport,
+    *,
+    force: bool,
+    dry_run: bool,
+) -> None:
+    """Copy skills, rule, specialist agents, hooks, and seed memory into `.agents/`."""
+    if not BOOTSTRAP_DIR.is_dir():
+        report.warnings.append(f"Bootstrap asset directory missing: {BOOTSTRAP_DIR}")
+        return
+    for src in sorted(BOOTSTRAP_DIR.rglob("*")):
+        if src.is_dir():
+            continue
+        rel = src.relative_to(BOOTSTRAP_DIR)
+        rel_posix = rel.as_posix()
+        dest = agents_dir / rel
+        if dest.is_symlink():
+            report.skipped_symlinks.append(rel_posix)
+            continue
+        is_memory = bool(rel.parts and rel.parts[0].casefold() == "memory")
+        if dest.exists():
+            # Never overwrite project memory even under --force
+            if is_memory or not force:
+                report.skipped.append(rel_posix)
+                continue
+            report.updated.append(rel_posix)
+        else:
+            report.copied.append(rel_posix)
+        if not dry_run:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dest)
+
+
+def _merge_mcp_config(agents_dir: Path, repo_root: Path) -> None:
     """Idempotently merge the `buddhi` StdIO entry into `.agents/mcp_config.json`."""
     cfg_path = agents_dir / "mcp_config.json"
     data: dict[str, Any] = {}
@@ -60,8 +204,6 @@ def _merge_mcp_config(agents_dir: Path, repo_root: Path, global_db: Path) -> Non
             "buddhi.mcp.server",
             "--root",
             str(repo_root),
-            "--capabilities-db",
-            str(global_db),
         ],
     }
     tmp = cfg_path.with_suffix(f".json.tmp-{os.getpid()}")
@@ -125,21 +267,6 @@ def _harden_hooks_config(agents_dir: Path) -> None:
         os.replace(tmp, hooks_path)
 
 
-def _sync_bootstrap_assets(agents_dir: Path) -> None:
-    """Copy minimal bootstrap assets (master rule, hooks) without clobbering memory."""
-    if not BOOTSTRAP_DIR.is_dir():
-        return
-    for src in BOOTSTRAP_DIR.rglob("*"):
-        if src.is_dir():
-            continue
-        rel = src.relative_to(BOOTSTRAP_DIR)
-        dest = agents_dir / rel
-        if rel.parts and rel.parts[0].casefold() == "memory" and dest.exists():
-            continue
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, dest)
-
-
 def _resolve_git_info_exclude(repo_root: Path) -> Path | None:
     git_entry = repo_root / ".git"
     if git_entry.is_dir():
@@ -153,50 +280,37 @@ def _resolve_git_info_exclude(repo_root: Path) -> Path | None:
 
 
 def init_command(
-    repo: Path | None = typer.Option(None, "--repo", help="Target repository root."),
-    global_db: Path | None = typer.Option(
-        None, "--global-db", help="Override global capabilities.db path."
+    repo: Path | None = typer.Option(None, "--repo", help="Target repository root."),  # noqa: B008
+    force: bool = typer.Option(
+        False, "--force", help="Overwrite existing managed skills, rules, agents, and hooks."
     ),
     dry_run: bool = typer.Option(
-        False, "--dry-run", help="Preview migration without writing or deleting any files."
+        False, "--dry-run", help="Preview changes without writing or deleting any files."
     ),
     no_graph: bool = typer.Option(False, "--no-graph", help="Skip per-repo code graph build."),
     exclude: bool = typer.Option(False, "--exclude", help="Add .buddhi/ to .git/info/exclude."),
     exclude_all: bool = typer.Option(
         False, "--exclude-all", help="Add .buddhi/ and .agents/ to .git/info/exclude."
     ),
-    enable_embeddings: bool = typer.Option(
-        False, "--enable-embeddings", help="Print LiteRT-LM embedding configuration note."
-    ),
     as_json: bool = typer.Option(False, "--json", help="Emit JSON report."),
 ) -> None:
-    """Initialize global capability graph, migrate legacy `.agents/`, and install master rule."""
+    """Bootstrap `.agents/` (skills, rule, specialist agents, hooks, MCP, memory) in a repo."""
     repo_root = (repo or Path.cwd()).resolve()
-    cfg = load_config(global_db=global_db)
+    agents_dir = repo_root / ".agents"
+    report = InitReport(dry_run=dry_run, repo_root=str(repo_root))
 
     if dry_run:
-        read_store = (
-            CapabilityStore(cfg.capabilities_db, read_only=True)
-            if cfg.capabilities_db.is_file()
-            else None
-        )
-        report = migrate_legacy_agents(repo_root, read_store, dry_run=True)
-        payload = report.to_dict()
-        typer.echo(json.dumps(payload, indent=2))
+        if agents_dir.is_dir():
+            _cleanup_legacy_and_stale(agents_dir, report, dry_run=True)
+        _sync_bootstrap_assets(agents_dir, report, force=force, dry_run=True)
+        typer.echo(json.dumps(report.to_dict(), indent=2))
         return
 
-    store = CapabilityStore(cfg.capabilities_db)
-    seed_stats = seed_global_catalog(store)
-
-    # Migrate legacy files BEFORE writing fresh minimal bootstrap
-    report = migrate_legacy_agents(repo_root, store, dry_run=False)
-
-    agents_dir = repo_root / ".agents"
     agents_dir.mkdir(parents=True, exist_ok=True)
-    _sync_bootstrap_assets(agents_dir)
+    _cleanup_legacy_and_stale(agents_dir, report, dry_run=False)
+    _sync_bootstrap_assets(agents_dir, report, force=force, dry_run=False)
     _harden_hooks_config(agents_dir)
-
-    _merge_mcp_config(agents_dir, repo_root, cfg.capabilities_db)
+    _merge_mcp_config(agents_dir, repo_root)
     _append_unique_lines(agents_dir / ".gitignore", ["memory.local/", "agent-memory-local/"])
     _append_unique_lines(repo_root / ".buddhi" / ".gitignore", ["graphs/"])
 
@@ -211,32 +325,34 @@ def init_command(
         graph_summary = build_code_graph(repo_root)
 
     out: dict[str, Any] = {
-        "global_db": str(cfg.capabilities_db),
-        "seed": seed_stats,
-        "migration": report.to_dict(),
+        "init": report.to_dict(),
         "code_graph": graph_summary,
     }
-    if enable_embeddings:
-        out["embeddings_note"] = (
-            "Set BUDDHI_EMBEDDINGS=1 and run `litert-lm serve` locally on BUDDHI_LITERT_URL "
-            "(default http://127.0.0.1:8080)."
-        )
-
     if as_json:
         typer.echo(json.dumps(out, indent=2))
         return
 
+    skills_count = (
+        sum(1 for p in (agents_dir / "skills").iterdir() if p.is_dir())
+        if (agents_dir / "skills").is_dir()
+        else 0
+    )
+    agents_count = (
+        sum(1 for p in (agents_dir / "agents").iterdir() if p.suffix == ".md")
+        if (agents_dir / "agents").is_dir()
+        else 0
+    )
     render_banner(console)
     print_init_summary(
         root=repo_root,
-        global_db=cfg.capabilities_db,
-        seed_stats=seed_stats,
-        migration_imported=len(report.imported),
-        migration_removed=len(report.removed),
-        migration_preserved=len(report.preserved),
-        migration_malformed=len(report.skipped_malformed),
-        migration_warnings=report.warnings,
+        copied=len(report.copied),
+        updated=len(report.updated),
+        skipped=len(report.skipped),
+        removed=len(report.removed),
+        preserved=len(report.preserved),
+        skills_count=skills_count,
+        agents_count=agents_count,
+        warnings=report.warnings,
         graph_summary=graph_summary,
-        embeddings_note=out.get("embeddings_note"),
         console=console,
     )

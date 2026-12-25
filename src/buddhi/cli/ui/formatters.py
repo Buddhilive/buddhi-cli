@@ -59,18 +59,18 @@ def print_status(
 
 def print_init_summary(
     root: Path,
-    global_db: Path,
-    seed_stats: Mapping[str, Any],
-    migration_imported: int,
-    migration_removed: int,
-    migration_preserved: int,
-    migration_malformed: int,
-    migration_warnings: Sequence[str] | None = None,
+    copied: int,
+    updated: int,
+    skipped: int,
+    removed: int,
+    preserved: int,
+    skills_count: int = 0,
+    agents_count: int = 0,
+    warnings: Sequence[str] | None = None,
     graph_summary: Mapping[str, Any] | None = None,
-    embeddings_note: str | None = None,
     console: Console | None = None,
 ) -> None:
-    """Render a structured summary for `buddhi init` following v1.1.0 styling."""
+    """Render a structured summary for `buddhi init`."""
     target = console if console is not None else Console()
     symbols = get_symbols(target)
 
@@ -89,14 +89,17 @@ def print_init_summary(
     table.add_column("Status / Metrics", style="green")
 
     table.add_row(
-        "Global DB",
-        f"{global_db} (seeded={seed_stats.get('seeded', 0)}, "
-        f"skipped={seed_stats.get('skipped', 0)})",
+        "Bootstrap Files",
+        f"{copied} copied, {updated} updated, {skipped} skipped",
     )
     table.add_row(
-        "Migration",
-        f"{migration_imported} imported, {migration_removed} removed, "
-        f"{migration_preserved} preserved, {migration_malformed} malformed skipped",
+        "Cleanup",
+        f"{removed} removed, {preserved} preserved",
+    )
+    table.add_row(
+        "Agent Harness",
+        f"{skills_count} skills, {agents_count} agents, "
+        ".agents/rules/buddhi.md, hooks, mcp_config.json",
     )
     if graph_summary is not None:
         table.add_row(
@@ -106,22 +109,15 @@ def print_init_summary(
         )
     else:
         table.add_row("Code Graph", "[dim]skipped (--no-graph)[/dim]")
-    table.add_row(
-        "Agent Harness",
-        ".agents/rules/buddhi-mcp.md, hooks, mcp_config.json",
-    )
 
     target.print(table)
     target.print()
 
-    if migration_warnings:
-        target.print("[bold yellow]Modernization & Migrations:[/bold yellow]")
-        for notice in migration_warnings:
+    if warnings:
+        target.print("[bold yellow]Notes & Migrations:[/bold yellow]")
+        for notice in warnings:
             target.print(f"  {symbols['arrow']} {notice}")
         target.print()
-
-    if embeddings_note:
-        target.print(f" {symbols['info']} [cyan]{embeddings_note}[/cyan]\n")
 
     next_step_text = Text()
     next_step_text.append("Open this codebase in ", style="white")
@@ -131,13 +127,15 @@ def print_init_summary(
     next_step_text.append("/plan", style="bold yellow")
     next_step_text.append(" or ", style="dim")
     next_step_text.append("/grill-me", style="bold yellow")
-    next_step_text.append(" - native planning powered by BuddhiAI MCP\n", style="dim")
+    next_step_text.append(" - native planning aligned with BuddhiAI skills\n", style="dim")
     next_step_text.append("  2. ", style="dim")
     next_step_text.append("buddhi doctor", style="bold yellow")
-    next_step_text.append("     - verify global DB, project setup, and LiteRT-LM\n", style="dim")
+    next_step_text.append(
+        "     - verify .agents/, code graph, TokenWise, and LiteRT-LM\n", style="dim"
+    )
     next_step_text.append("  3. ", style="dim")
-    next_step_text.append("buddhi capabilities list", style="bold yellow")
-    next_step_text.append(" - inspect the seeded capability graph", style="dim")
+    next_step_text.append("buddhi tokenwise report", style="bold yellow")
+    next_step_text.append(" - inspect output compression savings", style="dim")
 
     target.print(
         Panel(
@@ -178,77 +176,5 @@ def print_generate_summary(
     table.add_row("Edges", f"{int(summary.get('edges', 0)):,}")
     table.add_row("Communities", f"{int(summary.get('communities', 0)):,}")
     table.add_row("Database", str(summary.get("db_path", "")))
-
-    target.print(table)
-
-
-def print_capabilities_table(
-    nodes: Sequence[Any],
-    console: Console | None = None,
-) -> None:
-    """Render capability nodes as a compact Rich table."""
-    target = console if console is not None else Console()
-    if not nodes:
-        print_status("No capabilities found.", status="info", console=target)
-        return
-
-    table = Table(
-        show_header=True,
-        header_style="bold cyan",
-        border_style="dim",
-        expand=False,
-        pad_edge=False,
-    )
-    table.add_column("ID", style="cyan", no_wrap=True)
-    table.add_column("Tokens", style="green", justify="right", no_wrap=True)
-    table.add_column("Summary", style="white")
-
-    for n in nodes:
-        table.add_row(n.id, f"{n.estimated_tokens:,}", n.summary)
-
-    target.print(table)
-    target.print(f"\n[dim]{len(nodes)} capability node(s)[/dim]")
-
-
-def print_capability_search_results(
-    query: str,
-    results: Sequence[Mapping[str, Any]],
-    console: Console | None = None,
-) -> None:
-    """Render search results as a Rich table."""
-    target = console if console is not None else Console()
-    if not results:
-        print_status(
-            f"No capabilities matched query: [cyan]{query}[/cyan]",
-            status="info",
-            console=target,
-        )
-        return
-
-    table = Table(
-        title=f"Search: {query}",
-        title_justify="left",
-        title_style="bold cyan",
-        show_header=True,
-        header_style="bold cyan",
-        border_style="dim",
-        expand=False,
-        pad_edge=False,
-    )
-    table.add_column("ID", style="cyan", no_wrap=True)
-    table.add_column("Score", style="yellow", justify="right", no_wrap=True)
-    table.add_column("Tokens", style="green", justify="right", no_wrap=True)
-    table.add_column("Summary", style="white")
-
-    for item in results:
-        score = item.get("score")
-        score_str = f"{float(score):.3f}" if isinstance(score, (int, float)) else "-"
-        tokens = item.get("est_tokens", item.get("estimated_tokens", 0))
-        table.add_row(
-            str(item.get("id", "")),
-            score_str,
-            f"{int(tokens):,}",
-            str(item.get("summary", "")),
-        )
 
     target.print(table)

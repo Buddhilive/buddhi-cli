@@ -1,32 +1,16 @@
-"""FastMCP StdIO server entrypoint (`buddhi-mcp`) exposing 8 lean tools & resources."""
+"""FastMCP StdIO server entrypoint (`buddhi-mcp`) exposing 5 lean tools."""
 
 from __future__ import annotations
 
 import argparse
+import re
 from pathlib import Path
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
-from buddhi.capabilities.catalog import seed_global_catalog
-from buddhi.capabilities.embeddings import LiteRTLMEmbeddingProvider
-from buddhi.capabilities.session import SessionTracker
-from buddhi.capabilities.store import CapabilityStore
-from buddhi.core.config import load_config
 from buddhi.core.paths import resolve_repo_root
-from buddhi.mcp.resources import (
-    render_capability_index,
-    render_capability_markdown,
-    render_capability_resource,
-    render_current_state,
-)
-from buddhi.mcp.tools_capabilities import (
-    exec_discover_capabilities,
-    exec_load_capabilities,
-    exec_set_state,
-    exec_upsert_capability,
-)
 from buddhi.mcp.tools_code import (
     exec_buddhi_graph,
     exec_buddhi_memory,
@@ -39,34 +23,7 @@ mcp = FastMCP("buddhi-ai")
 _STATE: dict[str, Any] = {
     "root": None,
     "db_path": None,
-    "capabilities_db": None,
-    "store": None,
-    "tracker": None,
-    "embedding_provider": None,
 }
-
-
-def _ensure_store() -> tuple[CapabilityStore, SessionTracker, LiteRTLMEmbeddingProvider | None]:
-    if _STATE["store"] is None:
-        cfg = load_config(global_db=_STATE["capabilities_db"])
-        store = CapabilityStore(cfg.capabilities_db)
-        if store.validate_integrity()["capabilities"] == 0:
-            seed_global_catalog(store)
-        tracker = SessionTracker(store)
-        provider = (
-            LiteRTLMEmbeddingProvider(
-                base_url=cfg.litert_base_url,
-                model=cfg.litert_model,
-                connect_timeout=cfg.litert_connect_timeout,
-                read_timeout=cfg.litert_read_timeout,
-            )
-            if cfg.embeddings_enabled
-            else None
-        )
-        _STATE["store"] = store
-        _STATE["tracker"] = tracker
-        _STATE["embedding_provider"] = provider
-    return _STATE["store"], _STATE["tracker"], _STATE["embedding_provider"]
 
 
 def _active_root(cwd: str | None = None) -> str:
@@ -77,128 +34,7 @@ def _active_root(cwd: str | None = None) -> str:
     return str(resolve_repo_root())
 
 
-# --- Capability Tools (4) ---
-
-
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
-def buddhi_discover_capabilities(
-    intent: str,
-    types: list[str] | None = None,
-    phase: str | None = None,
-    active_files: list[str] | None = None,
-    top_k: int = 8,
-    token_budget: int = 800,
-    strict_gating: bool = True,
-    include_gated: bool = False,
-    cwd: str | None = None,
-) -> str:
-    """Phase 1: discover compact, state-gated capability summaries via FTS5 + wRRF + DTDR.
-
-    Call at the start of a task, or on `/plan` (`phase="plan"`) or `/grill-me` (`phase="grill"`).
-    """
-    store, tracker, emb = _ensure_store()
-    return exec_discover_capabilities(
-        store,
-        tracker,
-        emb,
-        intent=intent,
-        types=types,
-        phase=phase,
-        active_files=active_files,
-        top_k=top_k,
-        token_budget=token_budget,
-        strict_gating=strict_gating,
-        include_gated=include_gated,
-        cwd=cwd or _active_root(),
-    )
-
-
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
-def buddhi_load_capabilities(
-    ids: list[str],
-    max_depth: int = 2,
-    token_budget: int = 4000,
-    include_optional: bool = False,
-    include_resources: bool = False,
-    cwd: str | None = None,
-) -> str:
-    """Phase 2: load full capability bodies and mandatory dependency subgraph within budget."""
-    store, tracker, _ = _ensure_store()
-    return exec_load_capabilities(
-        store,
-        tracker,
-        ids=ids,
-        max_depth=max_depth,
-        token_budget=token_budget,
-        include_optional=include_optional,
-        include_resources=include_resources,
-        cwd=cwd or _active_root(),
-    )
-
-
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, idempotentHint=True))
-def buddhi_set_state(
-    phase: str | None = None,
-    active_files: list[str] | None = None,
-    loaded_ids: list[str] | None = None,
-    last_outcome: str | None = None,
-    reset: bool = False,
-    cwd: str | None = None,
-) -> str:
-    """Update active ExecutionState phase (`plan`, `grill`, `build`, `verify`, `review`) and return unlocked hints.
-
-    Command aliases such as `grill-me` are normalized automatically.
-    """
-    store, tracker, _ = _ensure_store()
-    return exec_set_state(
-        store,
-        tracker,
-        phase=phase,
-        active_files=active_files,
-        loaded_ids=loaded_ids,
-        last_outcome=last_outcome,
-        reset=reset,
-        cwd=cwd or _active_root(),
-    )
-
-
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False))
-def buddhi_upsert_capability(
-    action: str,
-    name: str,
-    type: str,
-    scope: str = "repo",
-    summary: str = "",
-    body: str = "",
-    title: str | None = None,
-    tags: list[str] | None = None,
-    preconditions: dict[str, Any] | None = None,
-    edges: list[dict[str, Any]] | None = None,
-    resources: dict[str, str] | None = None,
-    origin: str = "agent-staged",
-    cwd: str | None = None,
-) -> str:
-    """Create, update, stage, or delete a capability with schema, cap, and cycle validation."""
-    store, _, _ = _ensure_store()
-    return exec_upsert_capability(
-        store,
-        action=action,
-        name=name,
-        cap_type=type,
-        scope=scope,
-        summary=summary,
-        body=body,
-        title=title,
-        tags=tags,
-        preconditions=preconditions,
-        edges=edges,
-        resources=resources,
-        origin=origin,
-        cwd=cwd or _active_root(),
-    )
-
-
-# --- Lean Core Code-Graph & Memory Tools (4) ---
+# --- Core Code-Graph, Memory & TokenWise Tools (5) ---
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
@@ -253,7 +89,7 @@ def buddhi_search(
     node_kinds: list[str] | None = None,
     cwd: str | None = None,
 ) -> str:
-    """Search via lexically anchored k-hop expansion (`mode='graph'`) or text fallback (`mode='text'`)."""
+    """Search via k-hop graph expansion (`mode='graph'`) or text fallback (`mode='text'`)."""
     return exec_buddhi_search(
         query=query,
         top_n=top_n,
@@ -323,8 +159,6 @@ def tokenwise_recall(
     cwd: str | None = None,
 ) -> str:
     """Recall the full original tool output trimmed by TokenWise using its recall blob ID."""
-    import re
-
     from buddhi.tokenwise.store import TokenWiseStore, tokenwise_db_path
 
     root = _active_root(cwd)
@@ -346,50 +180,15 @@ def tokenwise_recall(
     return text
 
 
-# --- Dynamic Database-Backed MCP Resources ---
-
-
-@mcp.resource("buddhi://capabilities/index")
-def res_capabilities_index() -> str:
-    store, _, _ = _ensure_store()
-    return render_capability_index(store, _active_root())
-
-
-@mcp.resource("buddhi://capability/{cap_type}/{name}")
-def res_capability_markdown(cap_type: str, name: str) -> str:
-    store, _, _ = _ensure_store()
-    return render_capability_markdown(store, cap_type, name, _active_root())
-
-
-@mcp.resource("buddhi://capability/{cap_type}/{name}/resource/{rel_path}")
-def res_capability_embedded(cap_type: str, name: str, rel_path: str) -> str:
-    store, _, _ = _ensure_store()
-    return render_capability_resource(store, cap_type, name, rel_path, _active_root())
-
-
-@mcp.resource("buddhi://state/current")
-def res_current_state() -> str:
-    _, tracker, _ = _ensure_store()
-    return render_current_state(tracker, _active_root())
-
-
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="BuddhiAI CLI v2.0.0 FastMCP StdIO Server")
     parser.add_argument("--root", "-r", type=Path, default=None, help="Repository root path")
     parser.add_argument("--db-path", type=Path, default=None, help="Override tree-graph.db path")
-    parser.add_argument(
-        "--capabilities-db",
-        type=Path,
-        default=None,
-        help="Override global capabilities.db path",
-    )
     args = parser.parse_args(argv)
     if args.root is not None:
         _STATE["root"] = args.root.expanduser().resolve()
     if args.db_path is not None:
         _STATE["db_path"] = args.db_path.expanduser().resolve()
-    if args.capabilities_db is not None:
-        _STATE["capabilities_db"] = args.capabilities_db.expanduser().resolve()
     mcp.run(transport="stdio")
 
 

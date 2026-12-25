@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "buddhi-ai"
 version = "2.0.0"
-description = "Unified Capability Subgraph Retrieval & State Gating MCP Server for coding agents"
+description = "Local-first skills, code graph, OKF memory, and TokenWise harness for coding agents"
 readme = "AGENTS.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
@@ -48,7 +48,7 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 markers = [
     "benchmark: quantitative performance and token-reduction benchmarks",
-    "live_llm: requires local litert-lm serve embedding endpoint",
+    "live_llm: requires local litert-lm serve endpoint",
 ]
 
 [tool.ruff]

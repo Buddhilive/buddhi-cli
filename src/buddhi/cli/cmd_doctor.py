@@ -1,4 +1,4 @@
-"""Typer CLI command: `buddhi doctor` (read-only installation & environment diagnostics)."""
+"""Typer CLI command: `buddhi doctor` (read-only harness & TokenWise health checks)."""
 
 from __future__ import annotations
 
@@ -9,36 +9,26 @@ import urllib.error
 import urllib.request
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 
 import typer
-from rich import box
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from buddhi.capabilities.store import CapabilityStore
-from buddhi.cli.ui import render_banner
-from buddhi.codegraph.store import CodeGraphStore
-from buddhi.core.config import BuddhiConfig, load_config
+from buddhi.core.config import RESERVED_NATIVE_COMMANDS, BuddhiConfig, load_config
 from buddhi.core.paths import code_graph_db_path, resolve_repo_root
 from buddhi.core.security import ValidationError, validate_loopback_http_url
+from buddhi.metrics import MetricsStore, is_duckdb_available
+from buddhi.tokenwise.store import tokenwise_db_path
 
 Status = Literal["pass", "warn", "fail"]
-Group = Literal["global", "project", "litert"]
-
-_GROUP_TITLES: dict[Group, str] = {
-    "global": "Global Capability Graph",
-    "project": "Project Installation",
-    "litert": "LiteRT-LM (Recommended)",
-}
+Group = Literal["project", "tokenwise", "litert"]
 
 
 @dataclass(slots=True)
 class CheckResult:
-    """Result of a single read-only diagnostic check."""
-
     group: Group
     id: str
     label: str
@@ -47,8 +37,8 @@ class CheckResult:
     fix: str | None = None
 
 
-def _extract_hook_scripts(hooks_data: dict[str, Any]) -> list[str]:
-    """Collect relative or absolute `.py` hook script paths referenced in hooks.json."""
+def _extract_hook_scripts(hooks_data: dict) -> list[str]:
+    """Extract Python script paths referenced inside a parsed hooks.json object."""
     import shlex
 
     scripts: list[str] = []
@@ -61,10 +51,7 @@ def _extract_hook_scripts(hooks_data: dict[str, Any]) -> list[str]:
         for entry in entries:
             if not isinstance(entry, dict):
                 continue
-            nested = entry.get("hooks")
-            if not isinstance(nested, list):
-                continue
-            for hook in nested:
+            for hook in entry.get("hooks", []) or []:
                 if not isinstance(hook, dict):
                     continue
                 cmd = hook.get("command")
@@ -74,127 +61,26 @@ def _extract_hook_scripts(hooks_data: dict[str, Any]) -> list[str]:
                     parts = shlex.split(cmd, posix=False)
                 except ValueError:
                     parts = cmd.strip().split()
-                for raw_part in parts:
-                    part = raw_part.strip().strip('"').strip("'")
-                    norm = part.replace("\\", "/")
-                    if norm.endswith(".py") and (norm.startswith("hooks/") or "/hooks/" in norm):
-                        scripts.append(part)
-    # Preserve order while deduplicating
-    return list(dict.fromkeys(scripts))
-
-
-def _check_global(repo_root: Path, cfg: BuddhiConfig) -> list[CheckResult]:
-    results: list[CheckResult] = []
-    db_path = cfg.capabilities_db
-    init_fix = f"Run: buddhi init --repo {repo_root}"
-
-    if not db_path.is_file():
-        results.append(
-            CheckResult(
-                group="global",
-                id="global_db_exists",
-                label="Global DB file",
-                status="fail",
-                detail=f"Missing: {db_path}",
-                fix=init_fix,
-            )
-        )
-        return results
-
-    results.append(
-        CheckResult(
-            group="global",
-            id="global_db_exists",
-            label="Global DB file",
-            status="pass",
-            detail=str(db_path),
-        )
-    )
-
-    try:
-        store = CapabilityStore(db_path, read_only=True)
-        integrity = store.validate_integrity()
-    except (sqlite3.Error, OSError) as exc:
-        results.append(
-            CheckResult(
-                group="global",
-                id="global_db_integrity",
-                label="Global DB integrity",
-                status="fail",
-                detail=f"Database error: {exc}",
-                fix=f"Back up and remove {db_path}, then run: buddhi init --repo {repo_root}",
-            )
-        )
-        return results
-
-    if integrity.get("ok"):
-        results.append(
-            CheckResult(
-                group="global",
-                id="global_db_integrity",
-                label="Global DB integrity",
-                status="pass",
-                detail=f"quick_check={integrity.get('quick_check', 'ok')}",
-            )
-        )
-    else:
-        results.append(
-            CheckResult(
-                group="global",
-                id="global_db_integrity",
-                label="Global DB integrity",
-                status="fail",
-                detail=f"quick_check={integrity.get('quick_check', 'unknown')}",
-                fix=f"Back up and remove {db_path}, then run: buddhi init --repo {repo_root}",
-            )
-        )
-
-    cap_count = int(integrity.get("capabilities", 0))
-    edge_count = int(integrity.get("edges", 0))
-    res_count = int(integrity.get("resources", 0))
-    emb_count = int(integrity.get("embeddings", 0))
-    counts_detail = (
-        f"{cap_count} capabilities, {edge_count} edges, "
-        f"{res_count} resources, {emb_count} embeddings"
-    )
-    if cap_count > 0:
-        results.append(
-            CheckResult(
-                group="global",
-                id="global_catalog_seeded",
-                label="Capability catalog",
-                status="pass",
-                detail=counts_detail,
-            )
-        )
-    else:
-        results.append(
-            CheckResult(
-                group="global",
-                id="global_catalog_seeded",
-                label="Capability catalog",
-                status="warn",
-                detail=f"Empty catalog ({counts_detail})",
-                fix="Run: buddhi capabilities seed",
-            )
-        )
-
-    return results
+                for part in parts:
+                    cleaned = part.strip('"').strip("'")
+                    if cleaned.lower().endswith(".py"):
+                        scripts.append(cleaned)
+    return scripts
 
 
 def _check_project(repo_root: Path) -> list[CheckResult]:
     results: list[CheckResult] = []
     agents_dir = repo_root / ".agents"
-    init_fix = f"Run: buddhi init --repo {repo_root}"
+    init_fix = "Run: buddhi init"
 
     # 1. Master rule
-    rule_path = agents_dir / "rules" / "buddhi-mcp.md"
-    if rule_path.is_file() and rule_path.stat().st_size > 0:
+    rule_path = agents_dir / "rules" / "buddhi.md"
+    if rule_path.is_file():
         results.append(
             CheckResult(
                 group="project",
                 id="project_rule",
-                label="Master rule",
+                label="Master rule (buddhi.md)",
                 status="pass",
                 detail=str(rule_path.relative_to(repo_root)),
             )
@@ -204,58 +90,122 @@ def _check_project(repo_root: Path) -> list[CheckResult]:
             CheckResult(
                 group="project",
                 id="project_rule",
-                label="Master rule",
+                label="Master rule (buddhi.md)",
                 status="fail",
-                detail="Missing or empty .agents/rules/buddhi-mcp.md",
+                detail="Missing .agents/rules/buddhi.md",
                 fix=init_fix,
             )
         )
 
-    # 2. Hooks config & referenced scripts
-    hooks_path = agents_dir / "hooks.json"
-    if not hooks_path.is_file():
+    # 2. Stale capability-graph rule check
+    stale_rule = agents_dir / "rules" / "buddhi-mcp.md"
+    if stale_rule.is_file():
         results.append(
             CheckResult(
                 group="project",
-                id="project_hooks",
-                label="Hooks config",
-                status="fail",
-                detail="Missing .agents/hooks.json",
+                id="project_stale_rule",
+                label="Stale rule check",
+                status="warn",
+                detail="Legacy .agents/rules/buddhi-mcp.md is still present",
                 fix=init_fix,
             )
         )
-    else:
-        try:
-            hooks_data = json.loads(hooks_path.read_text(encoding="utf-8"))
-            if not isinstance(hooks_data, dict):
-                raise ValueError("hooks.json must be a JSON object")
-        except (OSError, ValueError) as exc:
+
+    # 3. Skills directory & reserved native command check
+    skills_dir = agents_dir / "skills"
+    if skills_dir.is_dir():
+        skill_dirs = sorted(p.name for p in skills_dir.iterdir() if p.is_dir())
+        shadowed = sorted(set(skill_dirs) & RESERVED_NATIVE_COMMANDS)
+        if shadowed:
             results.append(
                 CheckResult(
                     group="project",
-                    id="project_hooks",
-                    label="Hooks config",
+                    id="project_skills",
+                    label="Skills (.agents/skills/)",
                     status="fail",
-                    detail=f"Invalid .agents/hooks.json: {exc}",
-                    fix=init_fix,
+                    detail=(
+                        f"{len(skill_dirs)} skill(s); reserved command(s) shadowed: "
+                        + ", ".join(shadowed)
+                    ),
+                    fix=(
+                        f"Remove .agents/skills/{shadowed[0]} "
+                        "(Antigravity owns built-in commands)."
+                    ),
+                )
+            )
+        elif skill_dirs:
+            results.append(
+                CheckResult(
+                    group="project",
+                    id="project_skills",
+                    label="Skills (.agents/skills/)",
+                    status="pass",
+                    detail=f"{len(skill_dirs)} skill(s) installed",
                 )
             )
         else:
-            scripts = _extract_hook_scripts(hooks_data)
-            missing = [
-                s
-                for s in scripts
-                if not (Path(s) if Path(s).is_absolute() else (agents_dir / s)).is_file()
-            ]
-            if missing:
+            results.append(
+                CheckResult(
+                    group="project",
+                    id="project_skills",
+                    label="Skills (.agents/skills/)",
+                    status="warn",
+                    detail="No skills installed in .agents/skills/",
+                    fix=init_fix,
+                )
+            )
+    else:
+        results.append(
+            CheckResult(
+                group="project",
+                id="project_skills",
+                label="Skills (.agents/skills/)",
+                status="fail",
+                detail="Missing .agents/skills/",
+                fix=init_fix,
+            )
+        )
+
+    # 4. Specialist agents
+    specialists_dir = agents_dir / "agents"
+    if specialists_dir.is_dir():
+        agent_files = sorted(p.name for p in specialists_dir.glob("*.md"))
+        results.append(
+            CheckResult(
+                group="project",
+                id="project_agents",
+                label="Specialist agents",
+                status="pass" if agent_files else "warn",
+                detail=f"{len(agent_files)} agent playbook(s) in .agents/agents/",
+                fix=None if agent_files else init_fix,
+            )
+        )
+    else:
+        results.append(
+            CheckResult(
+                group="project",
+                id="project_agents",
+                label="Specialist agents",
+                status="warn",
+                detail="Missing .agents/agents/",
+                fix=init_fix,
+            )
+        )
+
+    # 5. Hooks & hooks.json
+    hooks_json = agents_dir / "hooks.json"
+    hooks_dir = agents_dir / "hooks"
+    if hooks_json.is_file() and hooks_dir.is_dir():
+        try:
+            data = json.loads(hooks_json.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and isinstance(data.get("hooks"), dict):
                 results.append(
                     CheckResult(
                         group="project",
                         id="project_hooks",
                         label="Hooks config",
-                        status="warn",
-                        detail=f"Missing hook script(s): {', '.join(missing)}",
-                        fix=init_fix,
+                        status="pass",
+                        detail="hooks.json valid and hooks/ present",
                     )
                 )
             else:
@@ -264,14 +214,73 @@ def _check_project(repo_root: Path) -> list[CheckResult]:
                         group="project",
                         id="project_hooks",
                         label="Hooks config",
-                        status="pass",
-                        detail=f".agents/hooks.json ({len(scripts)} script(s) verified)",
+                        status="fail",
+                        detail="hooks.json missing top-level 'hooks' object",
+                        fix=f"{init_fix} --force",
                     )
                 )
+        except (OSError, ValueError) as exc:
+            results.append(
+                CheckResult(
+                    group="project",
+                    id="project_hooks",
+                    label="Hooks config",
+                    status="fail",
+                    detail=f"Invalid hooks.json: {exc}",
+                    fix=f"{init_fix} --force",
+                )
+            )
+    else:
+        results.append(
+            CheckResult(
+                group="project",
+                id="project_hooks",
+                label="Hooks config",
+                status="fail",
+                detail="Missing .agents/hooks.json or .agents/hooks/",
+                fix=init_fix,
+            )
+        )
 
-    # 3. MCP config
-    mcp_path = agents_dir / "mcp_config.json"
-    if not mcp_path.is_file():
+    # 6. MCP config
+    mcp_json = agents_dir / "mcp_config.json"
+    if mcp_json.is_file():
+        try:
+            data = json.loads(mcp_json.read_text(encoding="utf-8"))
+            servers = data.get("mcpServers") if isinstance(data, dict) else None
+            if isinstance(servers, dict) and "buddhi" in servers:
+                results.append(
+                    CheckResult(
+                        group="project",
+                        id="project_mcp_config",
+                        label="MCP config",
+                        status="pass",
+                        detail="buddhi server configured in .agents/mcp_config.json",
+                    )
+                )
+            else:
+                results.append(
+                    CheckResult(
+                        group="project",
+                        id="project_mcp_config",
+                        label="MCP config",
+                        status="fail",
+                        detail="Missing 'buddhi' entry in .agents/mcp_config.json",
+                        fix=init_fix,
+                    )
+                )
+        except (OSError, ValueError) as exc:
+            results.append(
+                CheckResult(
+                    group="project",
+                    id="project_mcp_config",
+                    label="MCP config",
+                    status="fail",
+                    detail=f"Invalid mcp_config.json: {exc}",
+                    fix=init_fix,
+                )
+            )
+    else:
         results.append(
             CheckResult(
                 group="project",
@@ -282,96 +291,55 @@ def _check_project(repo_root: Path) -> list[CheckResult]:
                 fix=init_fix,
             )
         )
-    else:
-        try:
-            mcp_data = json.loads(mcp_path.read_text(encoding="utf-8"))
-            if not isinstance(mcp_data, dict):
-                raise ValueError("mcp_config.json must be a JSON object")
-            servers = mcp_data.get("mcpServers")
-            buddhi_entry = servers.get("buddhi") if isinstance(servers, dict) else None
-            if (
-                not isinstance(buddhi_entry, dict)
-                or not buddhi_entry.get("command")
-                or not isinstance(buddhi_entry.get("args"), list)
-            ):
-                raise ValueError("missing valid mcpServers.buddhi command/args")
-        except (OSError, ValueError) as exc:
-            results.append(
-                CheckResult(
-                    group="project",
-                    id="project_mcp_config",
-                    label="MCP config",
-                    status="fail",
-                    detail=f"Invalid .agents/mcp_config.json: {exc}",
-                    fix=init_fix,
-                )
-            )
-        else:
-            results.append(
-                CheckResult(
-                    group="project",
-                    id="project_mcp_config",
-                    label="MCP config",
-                    status="pass",
-                    detail=".agents/mcp_config.json (mcpServers.buddhi configured)",
-                )
-            )
 
-    # 4. Per-repo code graph DB
+    # 7. Code graph DB
     graph_db = code_graph_db_path(repo_root)
-    gen_fix = f"Run: buddhi generate {repo_root}"
+    gen_fix = "Run: buddhi generate"
     if not graph_db.is_file():
         results.append(
             CheckResult(
                 group="project",
                 id="project_code_graph",
                 label="Code graph DB",
-                status="fail",
-                detail=f"Missing: {graph_db}",
+                status="warn",
+                detail=f"Not found at {graph_db}",
                 fix=gen_fix,
             )
         )
     else:
         try:
-            conn = CodeGraphStore(graph_db)._connect(read_only=True)
+            conn = sqlite3.connect(f"file:{graph_db}?mode=ro", uri=True)
             try:
-                qc = conn.execute("PRAGMA quick_check;").fetchone()
-                qc_val = str(qc[0]) if qc else "unknown"
-                if qc_val != "ok":
+                tables = {
+                    row[0]
+                    for row in conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table';"
+                    ).fetchall()
+                }
+                if "nodes" not in tables or "edges" not in tables:
                     results.append(
                         CheckResult(
                             group="project",
                             id="project_code_graph",
                             label="Code graph DB",
                             status="fail",
-                            detail=f"quick_check={qc_val}",
+                            detail="Missing required nodes/edges tables",
                             fix=gen_fix,
                         )
                     )
                 else:
                     nodes = int(conn.execute("SELECT COUNT(*) FROM nodes;").fetchone()[0])
                     edges = int(conn.execute("SELECT COUNT(*) FROM edges;").fetchone()[0])
-                    if nodes > 0:
-                        results.append(
-                            CheckResult(
-                                group="project",
-                                id="project_code_graph",
-                                label="Code graph DB",
-                                status="pass",
-                                detail=f"{nodes} nodes, {edges} edges",
-                            )
+                    results.append(
+                        CheckResult(
+                            group="project",
+                            id="project_code_graph",
+                            label="Code graph DB",
+                            status="pass" if nodes > 0 else "warn",
+                            detail=f"{nodes} nodes, {edges} edges",
+                            fix=None if nodes > 0 else gen_fix,
                         )
-                    else:
-                        results.append(
-                            CheckResult(
-                                group="project",
-                                id="project_code_graph",
-                                label="Code graph DB",
-                                status="warn",
-                                detail="Empty graph (0 nodes, 0 edges)",
-                                fix=gen_fix,
-                            )
-                        )
+                    )
             finally:
                 conn.close()
         except (sqlite3.Error, OSError) as exc:
@@ -389,6 +357,62 @@ def _check_project(repo_root: Path) -> list[CheckResult]:
     return results
 
 
+def _check_tokenwise_and_metrics(repo_root: Path, cfg: BuddhiConfig) -> list[CheckResult]:
+    results: list[CheckResult] = []
+    tw_db = tokenwise_db_path(repo_root)
+    if tw_db.is_file():
+        results.append(
+            CheckResult(
+                group="tokenwise",
+                id="tokenwise_db",
+                label="TokenWise store",
+                status="pass",
+                detail=str(tw_db.relative_to(repo_root)),
+            )
+        )
+    else:
+        results.append(
+            CheckResult(
+                group="tokenwise",
+                id="tokenwise_db",
+                label="TokenWise store",
+                status="warn",
+                detail="Not initialized yet (created on first trimmed command)",
+            )
+        )
+
+    if is_duckdb_available():
+        store = MetricsStore(
+            cfg.metrics_db,
+            spool_path=cfg.metrics_spool,
+            retention_days=cfg.metrics_retention_days,
+        )
+        info = store.status()
+        results.append(
+            CheckResult(
+                group="tokenwise",
+                id="metrics_db",
+                label="Metrics (DuckDB)",
+                status="pass",
+                detail=(
+                    f"{info.get('events', 0)} events, "
+                    f"spool={info.get('spool_pending', 0)}"
+                ),
+            )
+        )
+    else:
+        results.append(
+            CheckResult(
+                group="tokenwise",
+                id="metrics_db",
+                label="Metrics (DuckDB)",
+                status="warn",
+                detail="DuckDB optional extra not installed (pip install 'buddhi-ai[metrics]')",
+            )
+        )
+    return results
+
+
 def _probe_litert_endpoint(cfg: BuddhiConfig) -> tuple[bool, str]:
     """Safely probe the local LiteRT-LM loopback HTTP endpoint without proxies or redirects."""
     try:
@@ -401,7 +425,7 @@ def _probe_litert_endpoint(cfg: BuddhiConfig) -> tuple[bool, str]:
     req = urllib.request.Request(url, method="GET", headers={"Accept": "application/json"})
 
     class _NoRedirect(urllib.request.HTTPRedirectHandler):
-        def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
             raise urllib.error.HTTPError(newurl, code, "redirects forbidden", headers, fp)
 
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
@@ -418,8 +442,6 @@ def _probe_litert_endpoint(cfg: BuddhiConfig) -> tuple[bool, str]:
 
 def _check_litert(cfg: BuddhiConfig) -> list[CheckResult]:
     results: list[CheckResult] = []
-    missing_status: Status = "fail" if cfg.embeddings_enabled else "warn"
-
     cli_path = shutil.which("litert-lm")
     if cli_path:
         results.append(
@@ -437,57 +459,35 @@ def _check_litert(cfg: BuddhiConfig) -> list[CheckResult]:
                 group="litert",
                 id="litert_cli",
                 label="LiteRT-LM CLI",
-                status=missing_status,
-                detail=(
-                    "litert-lm not found on PATH"
-                    + (
-                        " (required because BUDDHI_EMBEDDINGS=1)"
-                        if cfg.embeddings_enabled
-                        else " (recommended for hybrid semantic search)"
-                    )
-                ),
-                fix=(
-                    "Install LiteRT-LM CLI (recommended for better retrieval), "
-                    "then run: litert-lm serve"
-                ),
+                status="warn",
+                detail="litert-lm not found on PATH (optional for TokenWise Gemma evolution)",
+                fix="Install LiteRT-LM CLI to enable local Gemma rule synthesis in TokenWise.",
             )
         )
 
     ok, detail = _probe_litert_endpoint(cfg)
-    if ok:
-        results.append(
-            CheckResult(
-                group="litert",
-                id="litert_endpoint",
-                label="LiteRT-LM endpoint",
-                status="pass",
-                detail=detail,
-            )
+    results.append(
+        CheckResult(
+            group="litert",
+            id="litert_endpoint",
+            label="LiteRT-LM endpoint",
+            status="pass" if ok else "warn",
+            detail=detail,
+            fix=(
+                None
+                if ok
+                else f"Optional: start `litert-lm serve` on {cfg.litert_base_url} for TokenWise."
+            ),
         )
-    else:
-        results.append(
-            CheckResult(
-                group="litert",
-                id="litert_endpoint",
-                label="LiteRT-LM endpoint",
-                status=missing_status,
-                detail=detail,
-                fix=(
-                    f"Start `litert-lm serve` on {cfg.litert_base_url} and set "
-                    "BUDDHI_EMBEDDINGS=1 (recommended), then run: "
-                    "buddhi capabilities reindex --embeddings"
-                ),
-            )
-        )
-
+    )
     return results
 
 
 def run_doctor(repo_root: Path, cfg: BuddhiConfig) -> list[CheckResult]:
     """Run all read-only diagnostic checks for the given repo and config."""
     return [
-        *_check_global(repo_root, cfg),
         *_check_project(repo_root),
+        *_check_tokenwise_and_metrics(repo_root, cfg),
         *_check_litert(cfg),
     ]
 
@@ -507,118 +507,65 @@ def _supports_unicode(console: Console) -> bool:
 
 def _status_badge(status: Status, use_unicode: bool) -> Text:
     if status == "pass":
-        label = "✓ PASS" if use_unicode else "[OK]"
-        return Text(label, style="bold green")
+        return Text("✓ PASS" if use_unicode else "[OK]", style="bold green")
     if status == "warn":
-        label = "! WARN" if use_unicode else "[WARN]"
-        return Text(label, style="bold yellow")
-    label = "✗ FAIL" if use_unicode else "[FAIL]"
-    return Text(label, style="bold red")
+        return Text("! WARN" if use_unicode else "[WARN]", style="bold yellow")
+    return Text("✗ FAIL" if use_unicode else "[FAIL]", style="bold red")
 
 
-def _render_rich(repo_root: Path, cfg: BuddhiConfig, checks: list[CheckResult]) -> None:
+def _render_rich(repo_root: Path, checks: list[CheckResult]) -> None:
     console = Console()
     use_unicode = _supports_unicode(console)
     summary = _summarize(checks)
 
-    render_banner(console)
+    header = Text.from_markup(
+        f"[bold]BuddhiAI Doctor[/bold]\n"
+        f"[bold]Repo Root:[/bold]  {repo_root}\n"
+        f"[bold]Summary:[/bold]    [green]{summary['pass']} pass[/green]  "
+        f"[yellow]{summary['warn']} warn[/yellow]  [red]{summary['fail']} fail[/red]"
+    )
+    console.print(Panel(header, border_style="cyan", expand=False))
 
-    emb_label = (
-        f"[green]enabled[/green] ({cfg.litert_model})"
-        if cfg.embeddings_enabled
-        else "[yellow]disabled[/yellow] (recommended: enable LiteRT-LM)"
-    )
-    header = (
-        f"[bold]Repository:[/bold] {repo_root}\n"
-        f"[bold]Global DB:[/bold]  {cfg.capabilities_db}\n"
-        f"[bold]Embeddings:[/bold] {emb_label}"
-    )
-    console.print(
-        Panel(
-            header,
-            title="[bold cyan]BuddhiAI v2.0.0 Doctor[/bold cyan]",
-            border_style="cyan",
-            padding=(0, 1),
-        )
-    )
-
-    for group_key in ("global", "project", "litert"):
-        group_checks = [c for c in checks if c.group == group_key]
-        if not group_checks:
+    groups: list[tuple[Group, str]] = [
+        ("project", "Per-Project .agents/ & Code Graph"),
+        ("tokenwise", "TokenWise & Metrics"),
+        ("litert", "Optional LiteRT-LM / Gemma (TokenWise)"),
+    ]
+    for grp_key, grp_title in groups:
+        grp_checks = [c for c in checks if c.group == grp_key]
+        if not grp_checks:
             continue
-        table = Table(
-            title=_GROUP_TITLES[group_key],
-            title_justify="left",
-            title_style="bold white",
-            box=box.SIMPLE_HEAVY if use_unicode else box.ASCII,
-            show_header=True,
-            header_style="dim",
-            expand=True,
-        )
-        table.add_column("Status", width=8, no_wrap=True)
-        table.add_column("Check", width=22, style="bold")
-        table.add_column("Details")
-        for c in group_checks:
-            table.add_row(_status_badge(c.status, use_unicode), c.label, c.detail)
-        console.print(table)
-
-    actionable = [c for c in checks if c.status != "pass" and c.fix]
-    if actionable:
-        lines = []
-        for c in actionable:
-            color = "red" if c.status == "fail" else "yellow"
-            lines.append(f"[{color}]{c.label}:[/{color}] {c.fix}")
-        border = "red" if summary["fail"] > 0 else "yellow"
-        console.print(
-            Panel(
-                "\n".join(lines),
-                title="[bold]Recommended Fixes[/bold]",
-                border_style=border,
-                padding=(0, 1),
-            )
-        )
-
-    sep = " · " if use_unicode else " | "
-    if summary["fail"] > 0:
-        footer_style = "bold red"
-    elif summary["warn"] > 0:
-        footer_style = "bold yellow"
-    else:
-        footer_style = "bold green"
-
-    console.print(
-        f"[{footer_style}]"
-        f"{summary['pass']} passed{sep}{summary['warn']} warning(s){sep}{summary['fail']} failed"
-        f"[/{footer_style}]"
-    )
+        tbl = Table(title=grp_title, title_justify="left", show_header=True, header_style="bold")
+        tbl.add_column("Status", width=8)
+        tbl.add_column("Check", style="bold")
+        tbl.add_column("Detail")
+        for c in grp_checks:
+            detail_text = c.detail
+            if c.fix and c.status != "pass":
+                detail_text = f"{c.detail}\n[dim]Fix: {c.fix}[/dim]"
+            tbl.add_row(_status_badge(c.status, use_unicode), c.label, detail_text)
+        console.print(tbl)
 
 
 def doctor_command(
-    repo: Path | None = typer.Option(None, "--repo", help="Target repository root."),
-    global_db: Path | None = typer.Option(
-        None, "--global-db", help="Override global capabilities.db path."
-    ),
-    as_json: bool = typer.Option(False, "--json", help="Emit JSON diagnostics report."),
+    repo: Path | None = typer.Option(None, "--repo", help="Target repository root."),  # noqa: B008
+    as_json: bool = typer.Option(False, "--json", help="Emit JSON report."),
 ) -> None:
-    """Check global capability graph, per-project setup, and optional LiteRT-LM CLI."""
-    repo_root = resolve_repo_root(repo)
-    cfg = load_config(global_db=global_db)
+    """Check per-project `.agents/`, code graph, TokenWise/metrics, and optional LiteRT-LM."""
+    repo_root = repo.expanduser().resolve() if repo is not None else resolve_repo_root()
+    cfg = load_config()
     checks = run_doctor(repo_root, cfg)
     summary = _summarize(checks)
-    ok = summary["fail"] == 0
 
     if as_json:
         payload = {
-            "ok": ok,
             "repo_root": str(repo_root),
-            "capabilities_db": str(cfg.capabilities_db),
-            "embeddings_enabled": cfg.embeddings_enabled,
             "summary": summary,
             "checks": [asdict(c) for c in checks],
         }
         typer.echo(json.dumps(payload, indent=2))
     else:
-        _render_rich(repo_root, cfg, checks)
+        _render_rich(repo_root, checks)
 
-    if not ok:
-        raise typer.Exit(1)
+    if summary["fail"] > 0:
+        raise typer.Exit(code=1)

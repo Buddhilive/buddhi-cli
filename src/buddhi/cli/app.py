@@ -7,7 +7,6 @@ import time
 
 import typer
 
-from buddhi.cli.cmd_capabilities import cap_app, cap_tui
 from buddhi.cli.cmd_doctor import doctor_command
 from buddhi.cli.cmd_generate import generate_command
 from buddhi.cli.cmd_init import init_command
@@ -17,7 +16,7 @@ from buddhi.cli.cmd_tokenwise import tokenwise_app
 
 app = typer.Typer(
     name="buddhi",
-    help="BuddhiAI CLI v2.0.0 — Unified Capability Subgraph Retrieval & State Gating.",
+    help="BuddhiAI CLI v2.0.0 — Local-first skills, code graph, memory, and TokenWise harness.",
     no_args_is_help=True,
 )
 
@@ -25,14 +24,10 @@ app.command("init")(init_command)
 app.command("generate")(generate_command)
 app.command("doctor")(doctor_command)
 app.command("mcp")(mcp_command)
-app.command("tui")(cap_tui)
-app.add_typer(cap_app, name="capabilities")
 app.add_typer(metrics_app, name="metrics")
 app.add_typer(tokenwise_app, name="tokenwise")
 
-_TRACKED_COMMANDS: frozenset[str] = frozenset(
-    {"init", "generate", "capabilities", "doctor", "mcp", "tui"}
-)
+_TRACKED_COMMANDS: frozenset[str] = frozenset({"init", "generate", "doctor", "mcp", "tokenwise"})
 
 
 def _extract_cli_command(argv: list[str]) -> tuple[str | None, str | None]:
@@ -48,7 +43,7 @@ def _extract_cli_command(argv: list[str]) -> tuple[str | None, str | None]:
     cmd = positional[0]
     if cmd not in _TRACKED_COMMANDS:
         return None, None
-    action = positional[1] if cmd == "capabilities" and len(positional) > 1 else None
+    action = positional[1] if cmd == "tokenwise" and len(positional) > 1 else None
     return cmd, action
 
 
@@ -72,7 +67,7 @@ def _root_callback(
         is_eager=True,
     ),
 ) -> None:
-    """BuddhiAI CLI v2.0.0 — Unified Capability Subgraph Retrieval & State Gating."""
+    """BuddhiAI CLI v2.0.0 — Local-first skills, code graph, memory, and TokenWise harness."""
 
 
 def main() -> None:

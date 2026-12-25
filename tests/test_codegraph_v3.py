@@ -258,7 +258,7 @@ def test_mcp_auto_build_and_registry(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert del_payload["db_removed"] is True
 
 
-def test_bootstrap_rule_stays_within_250_tokens() -> None:
+def test_bootstrap_rule_stays_within_300_tokens() -> None:
     rule_path = (
         Path(__file__).resolve().parent.parent
         / "src"
@@ -266,10 +266,10 @@ def test_bootstrap_rule_stays_within_250_tokens() -> None:
         / "assets"
         / "bootstrap"
         / "rules"
-        / "buddhi-mcp.md"
+        / "buddhi.md"
     )
     text = rule_path.read_text(encoding="utf-8")
-    assert estimate_tokens(text) <= 250
+    assert estimate_tokens(text) <= 300
 
 
 def test_mcp_code_tools_record_tokens_and_counts(

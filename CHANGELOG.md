@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed (Breaking)
+- **Removed capability graph completely and restored per-project `.agents/` skill bootstrap**:
+  - Deleted `src/buddhi/capabilities/`, `src/buddhi/assets/catalog/manifest.json`, `buddhi capabilities`, `buddhi tui`, `src/buddhi/mcp/tools_capabilities.py`, and `src/buddhi/mcp/resources.py`.
+  - Reduced `buddhi-mcp` to 5 tools (`buddhi_graph`, `buddhi_search`, `buddhi_read`, `buddhi_memory`, `tokenwise_recall`) with zero MCP resources.
+  - Restored `v1.1.0` skills and 10 specialist agents into `src/buddhi/assets/bootstrap/` (removing SDD, doc-generation, `rtk`, and `quick-plan` skills), added `tokenwise`, `plan-checklist`, `grill-interview-prompts`, and `code-navigation`, specialized `terminal-runner` for TokenWise, and replaced `.agents/rules/buddhi-mcp.md` with `.agents/rules/buddhi.md`.
+  - Made `buddhi init` non-destructive by default (skip existing files unless `--force`; `--dry-run` previews changes) while automatically removing stale `.agents/rules/buddhi-mcp.md` and unmodified legacy SDD skills/templates.
+  - Re-scoped `buddhi metrics` (DuckDB) to CLI + code-graph/memory/TokenWise MCP tool analytics (removed `capability_invocations` table and capability KPIs).
+  - Repurposed `buddhi doctor` to verify per-project `.agents/`, code-graph DB, TokenWise/metrics health, and optional LiteRT-LM / Gemma availability for TokenWise.
 - **Removed SDD workflow & pivoted to Google Antigravity native `/plan` and `/grill-me` support**:
   - Removed `buddhi sdd` CLI commands, `src/buddhi/sdd/`, the 6 SDD-only skills (`specify`, `spec-plan`, `spec-tasks`, `implement`, `close-spec`, `handoff-spec`), and legacy SDD templates.
   - Kept `review` and `verify` as general graph-hosted skills (no longer pinned on disk).

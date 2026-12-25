@@ -1,55 +1,77 @@
-"""Contract tests for lean MCP tool surface, dynamic resources, and packaging (SC-007)."""
+"""Contract tests for lean 5-tool MCP server, bootstrap skills, and packaging."""
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
-from buddhi.capabilities.catalog import load_catalog_manifest
-from buddhi.capabilities.session import SessionTracker
-from buddhi.capabilities.store import CapabilityStore
 from buddhi.cli.app import app
+from buddhi.cli.cmd_init import BOOTSTRAP_DIR
 from buddhi.core.config import RESERVED_NATIVE_COMMANDS
-from buddhi.mcp.resources import (
-    render_capability_index,
-    render_capability_markdown,
-    render_capability_resource,
-    render_current_state,
-)
 from buddhi.mcp.server import mcp
-from buddhi.mcp.tools_capabilities import (
-    exec_discover_capabilities,
-    exec_load_capabilities,
-    exec_set_state,
-    exec_upsert_capability,
-)
 
 
-def test_mcp_tool_registry_is_lean_v2() -> None:
+def test_mcp_tool_registry_is_lean_five_tools() -> None:
     tool_names = {t.name for t in mcp._tool_manager.list_tools()}
     expected = {
-        "buddhi_discover_capabilities",
-        "buddhi_load_capabilities",
-        "buddhi_set_state",
-        "buddhi_upsert_capability",
         "buddhi_graph",
         "buddhi_search",
         "buddhi_read",
         "buddhi_memory",
+        "tokenwise_recall",
     }
     assert tool_names == expected
-    assert "check_contrast" not in tool_names
-    assert "verify_a11y" not in tool_names
+    assert len(mcp._resource_manager.list_resources()) == 0
+    assert len(mcp._resource_manager.list_templates()) == 0
 
 
-def test_no_sdd_cli_command_and_no_shadowed_native_skills() -> None:
+def test_no_capabilities_or_tui_or_sdd_cli_commands() -> None:
     group_names = {g.name for g in app.registered_groups}
+    cmd_names = {c.name for c in app.registered_commands}
     assert "sdd" not in group_names
+    assert "capabilities" not in group_names
+    assert "tui" not in cmd_names
 
-    manifest = load_catalog_manifest()
-    for cap in manifest.get("capabilities", []):
-        if cap.get("type") == "skill":
-            assert cap.get("name") not in RESERVED_NATIVE_COMMANDS
+
+def test_bootstrap_skills_exclude_sdd_docs_rtk_and_reserved_commands() -> None:
+    skills_dir = BOOTSTRAP_DIR / "skills"
+    assert skills_dir.is_dir()
+    names = {p.name for p in skills_dir.iterdir() if p.is_dir()}
+
+    # Never shadow Antigravity built-ins
+    assert not (names & RESERVED_NATIVE_COMMANDS)
+
+    # Removed SDD, doc-gen, and replaced skills
+    removed = {
+        "specify",
+        "spec-plan",
+        "spec-tasks",
+        "implement",
+        "close-spec",
+        "handoff-spec",
+        "document-codebase",
+        "repoagent-doc-generation",
+        "write-docs",
+        "rtk",
+        "quick-plan",
+    }
+    assert not (names & removed)
+
+    # Key expected skills present
+    for expected in (
+        "tokenwise",
+        "plan-checklist",
+        "grill-interview-prompts",
+        "code-navigation",
+        "verify",
+        "review",
+        "agents-md",
+        "audit-agents",
+        "design-md",
+        "asd-ste100",
+        "eli5",
+        "a11y",
+    ):
+        assert expected in names, f"Missing expected skill: {expected}"
 
 
 def test_packaging_footprint_drops_v1_extras() -> None:
@@ -74,52 +96,3 @@ def test_packaging_footprint_drops_v1_extras() -> None:
             data.get("project", {}).get("optional-dependencies", {}).get("tui", [])
         ).lower()
         assert "textual" in tui_deps
-
-
-def test_mcp_resources_and_two_phase_flow(
-    seeded_store: CapabilityStore, tmp_path: Path
-) -> None:
-    tracker = SessionTracker(seeded_store)
-    repo = str(tmp_path)
-
-    up = json.loads(
-        exec_upsert_capability(
-            seeded_store,
-            action="upsert",
-            name="custom-ops",
-            cap_type="skill",
-            scope="repo",
-            summary="Custom operations playbook",
-            body="Follow runbook steps.",
-            resources={"refs/checklist.md": "- [ ] check metrics\n"},
-            cwd=repo,
-        )
-    )
-    assert up["status"] == "ok"
-
-    idx = json.loads(render_capability_index(seeded_store, repo))
-    assert idx["count"] >= 70
-    assert idx["phase_entrypoints"]["plan"] == ["global:workflow:plan-support"]
-    assert idx["phase_entrypoints"]["grill"] == ["global:workflow:grill-me-support"]
-
-    md = render_capability_markdown(seeded_store, "skill", "custom-ops", repo)
-    assert "Follow runbook steps." in md and "refs/checklist.md" in md
-    embedded = render_capability_resource(
-        seeded_store, "skill", "custom-ops", "refs/checklist.md", repo
-    )
-    assert "check metrics" in embedded
-
-    st = json.loads(exec_set_state(seeded_store, tracker, phase="grill-me", cwd=repo))
-    assert st["state"]["phase"] == "grill"
-    assert json.loads(render_current_state(tracker, repo))["phase"] == "grill"
-
-    disc = json.loads(
-        exec_discover_capabilities(seeded_store, tracker, None, intent="custom operations", cwd=repo)
-    )
-    assert disc["results"][0]["name"] == "custom-ops"
-    loaded = json.loads(
-        exec_load_capabilities(
-            seeded_store, tracker, ids=[disc["results"][0]["id"]], include_resources=True, cwd=repo
-        )
-    )
-    assert loaded["nodes"][0]["resources"][0]["content"] == "- [ ] check metrics\n"

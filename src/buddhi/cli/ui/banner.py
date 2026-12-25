@@ -38,7 +38,7 @@ def render_banner(console: Console, version: str | None = None) -> None:
         title = Text()
         title.append("BuddhiAI CLI ", style="bold cyan")
         title.append(f"v{resolved_version}", style="bold green")
-        title.append(" - Capability Subgraph & State Gating", style="dim")
+        title.append(" - Skills, Code Graph, Memory & TokenWise", style="dim")
         console.print(title)
         console.print()
         return
@@ -47,7 +47,7 @@ def render_banner(console: Console, version: str | None = None) -> None:
     sub = Text()
     sub.append("BuddhiAI CLI", style="bold cyan")
     sub.append(" | ", style="dim")
-    sub.append("Unified Capability Subgraph & State Gating", style="cyan")
+    sub.append("Local-first Skills, Code Graph, Memory & TokenWise", style="cyan")
     sub.append(" | ", style="dim")
     sub.append(f"v{resolved_version}", style="bold green")
     console.print(sub)

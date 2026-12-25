@@ -1,1 +1,1 @@
-"""FastMCP StdIO server exposing unified capability & lean code-graph tools."""
+"""FastMCP StdIO server exposing lean code-graph, memory, and TokenWise tools."""

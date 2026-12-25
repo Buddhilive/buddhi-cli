@@ -1,38 +1,51 @@
 # BuddhiAI CLI
 
-BuddhiAI CLI (`buddhi-ai`) is a local-first **Unified Capability Subgraph Retrieval & State Gating MCP Server** for coding agents. It supports Google Antigravity's built-in `/plan` and `/grill-me` modes through SQLite FTS5, weighted reciprocal rank fusion (wRRF), DTDR, and tool-attention gating.
+BuddhiAI CLI (`buddhi-ai`) is a local-first harness for coding agents combining per-project `.agents/` skills, specialist agent playbooks, a SQLite code graph, OKF v0.2 project memory, and TokenWise output compression. It supports Google Antigravity's built-in `/grill-me` and `/plan` modes without shipping any Spec-Driven Development (SDD) workflow or capability graph database.
 
 For agent-specific constraints and canonical repo rules, see [AGENTS.md](AGENTS.md).
 
-## Run locally without installing globally
-
-You can run the CLI and MCP server directly from this checkout without a global install.
-
-### Option 1: `uv` workspace environment (recommended)
-
-`uv` keeps dependencies in a local `.venv` inside the repo and exposes the entry points without touching your system Python.
+## Quick start
 
 ```powershell
 # Sync dev dependencies into the local .venv
 uv sync --extra dev
 
-# Optional: include the Textual TUI extra
-uv sync --extra dev --extra tui
+# Optional: DuckDB invocation metrics and Textual dashboard
+uv sync --extra dev --extra metrics --extra tui
 
-# Run the CLI from source
-uv run buddhi --help
-uv run python -m buddhi.cli.app --help
+# Bootstrap .agents/ (skills, rule, specialist agents, hooks, mcp_config.json, memory)
+uv run buddhi init
 
-# Run the MCP stdio server from source
-uv run buddhi-mcp
-uv run python -m buddhi.mcp.server
+# Preview changes without writing or deleting files
+uv run buddhi init --dry-run
+
+# Refresh the per-repo code graph
+uv run buddhi generate
+
+# Verify .agents/, code graph, TokenWise, metrics, and optional LiteRT-LM
+uv run buddhi doctor
 ```
 
-If `uv run` reports `No pyvenv.cfg file`, remove or recreate the broken `.venv` with `uv sync --extra dev`.
+## Using with Google Antigravity `/grill-me` and `/plan`
 
-### Option 2: Run from `src/` with `PYTHONPATH`
+Buddhi never shadows Antigravity's built-in `/plan` or `/grill-me` commands. Instead, `buddhi init` installs:
 
-When an existing Python environment already has the dependencies from [pyproject.toml](pyproject.toml), run the package straight from `src/` with no install step:
+- **Skills** in `.agents/skills/` aligned with native planning and interviewing (`grill-interview-prompts`, `plan-checklist`, `code-navigation`, `tokenwise`, `okf-context`, `system-design`, `explore-unknowns`, `verify`, `review`, `code-review`, `debug`, `a11y`, `antislop*`, and more).
+- **One minimal rule** at `.agents/rules/buddhi.md` directing agents to use the MCP tools, delegate verbose commands to `terminal-runner`, and align with `/grill-me` and `/plan`.
+- **10 specialist agents** in `.agents/agents/`, with `terminal-runner` specialized for TokenWise compression and recall.
+- **Hooks & MCP config**: `tokenwise_hook.py`, `graph_context.py`, `guard_destructive.py`, `autoharness_hook.py`, and `.agents/mcp_config.json`.
+
+## MCP Server (`buddhi-mcp`)
+
+The FastMCP StdIO server exposes 5 tools:
+
+- `buddhi_graph` — code graph stats, architecture, BFS traversal, call paths, change blast radius, and indexing.
+- `buddhi_search` — lexically anchored k-hop graph search with text fallback.
+- `buddhi_read` — focused file slice or symbol range reads strictly inside the active repository.
+- `buddhi_memory` — search, read, list, add, and update OKF v0.2 project memory concepts.
+- `tokenwise_recall` — retrieve omitted lines from outputs trimmed by TokenWise.
+
+## Run from `src/` with `PYTHONPATH`
 
 ```powershell
 # PowerShell
@@ -41,57 +54,28 @@ python -m buddhi.cli.app --help
 python -m buddhi.mcp.server
 ```
 
-```bash
-# bash / zsh
-PYTHONPATH=src python -m buddhi.cli.app --help
-PYTHONPATH=src python -m buddhi.mcp.server
-```
-
-### Isolate local state during manual tests
-
-Set these environment variables (see `tests/conftest.py` for the same pattern) so manual tests do not modify your real `~/.buddhi/capabilities.db`:
-
-```powershell
-$env:BUDDHI_HOME = "$env:TEMP\buddhi-dev-home"
-$env:BUDDHI_CAPABILITIES_DB = "$env:TEMP\buddhi-dev-home\capabilities.db"
-```
-
-Run `buddhi init` against a disposable temp repository to test `.agents/` bootstrap changes safely. Run `uv run buddhi --help` and `uv run buddhi capabilities --help` for the live command surface.
-
 ## Developer checks
-
-Run lint, format, typecheck, and test commands from the repo root (canonical list in [AGENTS.md](AGENTS.md#commands)):
 
 - Lint & format: `uv run ruff check src tests && uv run ruff format --check src tests`
 - Typecheck: `uv run mypy src`
-- Fast tests: `uv run pytest -m "not benchmark and not live_llm"`
-- Benchmarks: `uv run pytest -m benchmark -v`
-
-Tests are grouped by contract under `tests/`:
-
-- `tests/unit/` — isolated module behavior.
-- `tests/integration/` — multi-layer flows against temporary stores and repos.
-- `tests/contract/` — CLI, MCP, and schema contracts.
-- `tests/benchmark/` — quantitative performance and token-reduction checks.
-- `tests/fixtures/` — shared sample repositories and inputs.
-
-Markers (`benchmark`, `live_llm`) are declared in [pyproject.toml](pyproject.toml).
+- Tests: `uv run pytest -m "not live_llm"`
 
 ## Architecture map
 
-All package code lives under `src/buddhi/` and follows the strict 4-layer DAG defined in [AGENTS.md](AGENTS.md#architecture--constraints):
+All package code lives under `src/buddhi/`:
 
 - `src/buddhi/core/` — config, paths, hashing, security helpers, token accounting, and shared models.
-- `src/buddhi/capabilities/` — capability storage, optional LiteRT-LM `/v1/embeddings` client, gating, retrieval, session tracking, catalog seeding, and legacy migration.
 - `src/buddhi/codegraph/` — tree-sitter extraction, graph building, storage, search, and analysis.
 - `src/buddhi/memory/` — OKF memory concept models and storage.
-- `src/buddhi/mcp/` — FastMCP stdio server, tools, and resources.
-- `src/buddhi/cli/` — Typer CLI commands and the optional Textual TUI.
-- `src/buddhi/assets/` — minimal `.agents/` bootstrap files and the capability catalog manifest.
+- `src/buddhi/tokenwise/` — output compression, recall storage, metrics reporting, and rule evolution.
+- `src/buddhi/metrics/` — optional DuckDB invocation analytics for CLI + MCP tools.
+- `src/buddhi/mcp/` — FastMCP stdio server and 5 tools.
+- `src/buddhi/cli/` — Typer CLI commands (`init`, `generate`, `doctor`, `mcp`, `metrics`, `tokenwise`).
+- `src/buddhi/assets/bootstrap/` — per-project `.agents/` skills, rule, specialist agents, and hooks.
 
 ## Related docs
 
-- [AGENTS.md](AGENTS.md) — architecture invariants, bootstrap rules, and agent commands.
+- [AGENTS.md](AGENTS.md) — architecture invariants and agent commands.
 - [CHANGELOG.md](CHANGELOG.md) — release history.
 - [ACKNOWLEDGMENTS.md](ACKNOWLEDGMENTS.md) — upstream credits and licenses.
 - [LICENSE](LICENSE) — MIT license text.

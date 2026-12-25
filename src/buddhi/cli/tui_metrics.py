@@ -37,15 +37,14 @@ class MetricsDashboardApp(App[None]):
     """Interactive tabbed Textual dashboard for Buddhi invocation metrics."""
 
     TITLE = "Buddhi Metrics"
-    SUB_TITLE = "Capability graph, MCP tool & CLI analytics (DuckDB)"
+    SUB_TITLE = "CLI, code graph, memory & TokenWise analytics (DuckDB)"
 
     BINDINGS = [
         Binding("r", "refresh", "Refresh"),
         Binding("1", "tab_overview", "Overview"),
-        Binding("2", "tab_caps", "Capabilities"),
-        Binding("3", "tab_queries", "Queries"),
-        Binding("4", "tab_tools", "Tools/CLI"),
-        Binding("5", "tab_events", "Event Log"),
+        Binding("2", "tab_queries", "Queries"),
+        Binding("3", "tab_tools", "Tools/CLI"),
+        Binding("4", "tab_events", "Event Log"),
         Binding("q", "quit", "Quit"),
     ]
 
@@ -132,11 +131,8 @@ class MetricsDashboardApp(App[None]):
                         yield Static("", id="kpi-split", classes="kpi-card")
                         yield Static("", id="kpi-latency", classes="kpi-card")
                         yield Static("", id="kpi-tokens", classes="kpi-card")
-                        yield Static("", id="kpi-caps", classes="kpi-card")
                     yield Static("", id="trend-box")
-            with TabPane("Capabilities", id="tab-caps"):
-                yield DataTable(id="caps-table", cursor_type="row")
-            with TabPane("Queries / Gating", id="tab-queries"):
+            with TabPane("Queries", id="tab-queries"):
                 yield DataTable(id="queries-table", cursor_type="row")
             with TabPane("Tools / CLI", id="tab-tools"):
                 yield DataTable(id="tools-table", cursor_type="row")
@@ -148,26 +144,14 @@ class MetricsDashboardApp(App[None]):
         yield Footer()
 
     def on_mount(self) -> None:
-        self.query_one("#caps-table", DataTable).add_columns(
-            "Capability",
-            "Type",
-            "Scope",
-            "Matched",
-            "Loaded",
-            "Dep",
-            "Gated",
-            "Mut",
-            "Total",
-            "Avg Score",
-        )
         self.query_one("#queries-table", DataTable).add_columns(
-            "Query", "Tool", "Runs", "Avg Hits", "Hit %", "Gated", "Avg ms", "Last Seen"
+            "Query", "Tool", "Runs", "Avg Hits", "Hit %", "Avg ms", "Last Seen"
         )
         self.query_one("#tools-table", DataTable).add_columns(
             "Source", "Tool / Command", "Action", "Count", "Avg ms", "P95 ms", "Errors", "Tokens"
         )
         self.query_one("#events-table", DataTable).add_columns(
-            "Time", "Source", "Tool / Command", "Action", "Hits", "Gated", "ms", "Status"
+            "Time", "Source", "Tool / Command", "Action", "Hits", "ms", "Status"
         )
         self._refresh_repo_options()
         self._reload()
@@ -188,7 +172,6 @@ class MetricsDashboardApp(App[None]):
         repo_arg = self._repo if self._repo != "all" else None
 
         overview = self._store.query_overview(days=days_arg, repo_id=repo_arg)
-        caps = self._store.query_top_capabilities(days=days_arg, repo_id=repo_arg)
         queries = self._store.query_queries(days=days_arg, repo_id=repo_arg)
         tools = self._store.query_tools_cli(days=days_arg, repo_id=repo_arg)
         events = self._store.query_recent_events(days=days_arg, repo_id=repo_arg)
@@ -200,7 +183,6 @@ class MetricsDashboardApp(App[None]):
             f"Spool: {status.get('spool_pending', 0)}"
         )
 
-        # KPI cards
         self.query_one("#kpi-total", Static).update(
             f"[dim]Invocations[/dim]\n[bold]{overview['total_events']}[/bold]\n"
             f"[dim]{overview['error_events']} errors[/dim]"
@@ -216,14 +198,9 @@ class MetricsDashboardApp(App[None]):
         )
         self.query_one("#kpi-tokens", Static).update(
             f"[dim]Est. Tokens[/dim]\n[bold]{overview['total_tokens']:,}[/bold]\n"
-            f"[dim]{overview['total_gated']} gated[/dim]"
-        )
-        self.query_one("#kpi-caps", Static).update(
-            f"[dim]Unique Caps[/dim]\n[bold]{overview['unique_capabilities']}[/bold]\n"
-            f"[dim]touched[/dim]"
+            f"[dim]recorded[/dim]"
         )
 
-        # Trend bars
         trend = overview.get("daily_trend") or []
         if not trend:
             self.query_one("#trend-box", Static).update(
@@ -240,25 +217,6 @@ class MetricsDashboardApp(App[None]):
                 )
             self.query_one("#trend-box", Static).update("\n".join(lines))
 
-        # Capabilities table
-        caps_table = self.query_one("#caps-table", DataTable)
-        caps_table.clear()
-        for c in caps:
-            caps_table.add_row(
-                c["cap_name"],
-                c["cap_type"],
-                c["scope"] or "-",
-                str(c["matched"]),
-                str(c["loaded"]),
-                str(c["dependency"]),
-                str(c["gated"]),
-                str(c["mutated"]),
-                str(c["total"]),
-                f"{c['avg_score']:.4f}",
-                key=c["capability_id"],
-            )
-
-        # Queries table
         q_table = self.query_one("#queries-table", DataTable)
         q_table.clear()
         for q in queries:
@@ -271,12 +229,10 @@ class MetricsDashboardApp(App[None]):
                 str(q["runs"]),
                 f"{q['avg_results']:.1f}",
                 f"{q['hit_rate']:.1f}%",
-                str(q["total_gated"]),
                 f"{q['avg_ms']:.1f}",
                 q["last_ts"][:19],
             )
 
-        # Tools/CLI table
         t_table = self.query_one("#tools-table", DataTable)
         t_table.clear()
         for t in tools:
@@ -291,7 +247,6 @@ class MetricsDashboardApp(App[None]):
                 str(t["total_tokens"]),
             )
 
-        # Events table
         e_table = self.query_one("#events-table", DataTable)
         e_table.clear()
         for ev in events:
@@ -301,7 +256,6 @@ class MetricsDashboardApp(App[None]):
                 ev["tool_or_cmd"],
                 ev["action"] or "-",
                 str(ev["result_count"]),
-                str(ev["gated_count"]),
                 f"{ev['duration_ms']:.1f}",
                 ev["status"],
                 key=ev["event_id"],
@@ -319,23 +273,15 @@ class MetricsDashboardApp(App[None]):
             f"Time: {detail['ts']}",
             f"Session: {detail['session_id']}",
             f"Repo: {detail['repo_id'] or '-'}",
-            f"Phase: {detail['phase'] or '-'} | Action: {detail['action'] or '-'}",
+            f"Action: {detail['action'] or '-'}",
             f"Status: {detail['status']} | Error: {detail['error_code'] or '-'}",
             (
                 f"Duration: {detail['duration_ms']:.2f} ms | "
-                f"Results: {detail['result_count']} | Gated: {detail['gated_count']} | "
-                f"Tokens: {detail['est_tokens']}"
+                f"Results: {detail['result_count']} | Tokens: {detail['est_tokens']}"
             ),
         ]
         if detail.get("query_text"):
             lines.append(f"\n[bold]Query[/bold]\n{detail['query_text']}")
-        invs = detail.get("invocations") or []
-        if invs:
-            lines.append("\n[bold]Capabilities Touched[/bold]")
-            for inv in invs:
-                score_s = f" score={inv['score']:.4f}" if inv["score"] is not None else ""
-                rank_s = f" #{inv['rank']}" if inv["rank"] is not None else ""
-                lines.append(f"  - [{inv['role']}]{rank_s} {inv['capability_id']}{score_s}")
         if detail.get("metadata_json") and detail["metadata_json"] != "{}":
             lines.append(f"\n[bold]Metadata[/bold]\n{detail['metadata_json']}")
         self.query_one("#event-detail-text", Static).update("\n".join(lines))
@@ -358,9 +304,6 @@ class MetricsDashboardApp(App[None]):
 
     def action_tab_overview(self) -> None:
         self.query_one("#tabs", TabbedContent).active = "tab-overview"
-
-    def action_tab_caps(self) -> None:
-        self.query_one("#tabs", TabbedContent).active = "tab-caps"
 
     def action_tab_queries(self) -> None:
         self.query_one("#tabs", TabbedContent).active = "tab-queries"
