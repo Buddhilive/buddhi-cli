@@ -68,6 +68,7 @@ def print_init_summary(
     agents_count: int = 0,
     warnings: Sequence[str] | None = None,
     graph_summary: Mapping[str, Any] | None = None,
+    minimal: bool = False,
     console: Console | None = None,
 ) -> None:
     """Render a structured summary for `buddhi init`."""
@@ -96,10 +97,10 @@ def print_init_summary(
         "Cleanup",
         f"{removed} removed, {preserved} preserved",
     )
+    agents_label = f"{agents_count} agent(s) (minimal)" if minimal else f"{agents_count} agents"
     table.add_row(
         "Agent Harness",
-        f"{skills_count} skills, {agents_count} agents, "
-        ".agents/rules/buddhi.md, hooks, mcp_config.json",
+        f"{skills_count} skills, {agents_label}, .agents/rules/buddhi.md, hooks, mcp_config.json",
     )
     if graph_summary is not None:
         table.add_row(

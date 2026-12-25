@@ -18,6 +18,9 @@ from buddhi.codegraph.builder import build_code_graph
 from buddhi.core.config import (
     LEGACY_SDD_SKILLS,
     LEGACY_SDD_TEMPLATES,
+    MINIMAL_AGENTS,
+    MINIMAL_HOOKS,
+    MINIMAL_SKILLS,
     STALE_RULES,
 )
 from buddhi.core.models import InitReport
@@ -25,6 +28,9 @@ from buddhi.core.models import InitReport
 console = Console()
 
 BOOTSTRAP_DIR: Path = Path(__file__).resolve().parent.parent / "assets" / "bootstrap"
+MINIMAL_RULE_PATH: Path = (
+    Path(__file__).resolve().parent.parent / "assets" / "catalog" / "buddhi-minimal.md"
+)
 LEGACY_HASHES_PATH: Path = (
     Path(__file__).resolve().parent.parent / "assets" / "catalog" / "legacy_sdd_hashes.json"
 )
@@ -55,9 +61,7 @@ def _load_legacy_hashes() -> dict[str, dict[str, list[str]]]:
 
 def _append_unique_lines(file_path: Path, lines: list[str]) -> None:
     file_path.parent.mkdir(parents=True, exist_ok=True)
-    existing = (
-        file_path.read_text(encoding="utf-8").splitlines() if file_path.is_file() else []
-    )
+    existing = file_path.read_text(encoding="utf-8").splitlines() if file_path.is_file() else []
     existing_set = {line.strip() for line in existing}
     additions = [line for line in lines if line.strip() not in existing_set]
     if not additions:
@@ -145,12 +149,94 @@ def _cleanup_legacy_and_stale(agents_dir: Path, report: InitReport, *, dry_run: 
                 pass
 
 
+def _should_copy_minimal(rel: Path) -> bool:
+    """Return True if a bootstrap asset relative path belongs to the `--minimal` profile."""
+    if not rel.parts:
+        return False
+    top = rel.parts[0]
+    if top == "skills":
+        return len(rel.parts) >= 2 and rel.parts[1] in MINIMAL_SKILLS
+    if top == "agents":
+        return len(rel.parts) == 2 and rel.parts[1] in MINIMAL_AGENTS
+    if top == "hooks":
+        return len(rel.parts) == 2 and rel.parts[1] in MINIMAL_HOOKS
+    if top.casefold() == "memory":
+        return True
+    # rules/buddhi.md and hooks.json are generated separately for minimal mode
+    return False
+
+
+def _filter_hooks_config(
+    hooks_data: dict[str, Any], allowed_scripts: frozenset[str]
+) -> dict[str, Any]:
+    """Filter a parsed hooks.json mapping to keep only entries matching allowed_scripts."""
+    hooks_root = hooks_data.get("hooks")
+    if not isinstance(hooks_root, dict):
+        return {"hooks": {}}
+
+    filtered_events: dict[str, list[dict[str, Any]]] = {}
+    for event_name, entries in hooks_root.items():
+        if not isinstance(entries, list):
+            continue
+        new_entries: list[dict[str, Any]] = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            nested = entry.get("hooks")
+            if not isinstance(nested, list):
+                continue
+            kept_hooks: list[dict[str, Any]] = []
+            for hook in nested:
+                if not isinstance(hook, dict):
+                    continue
+                cmd = hook.get("command")
+                if not isinstance(cmd, str):
+                    continue
+                parts = cmd.strip().split()
+                if len(parts) == 2 and parts[0] in {"python", "python3"}:
+                    script_name = parts[1].replace("\\", "/").rsplit("/", 1)[-1]
+                    if script_name in allowed_scripts:
+                        kept_hooks.append(dict(hook))
+            if kept_hooks:
+                new_entry = dict(entry)
+                new_entry["hooks"] = kept_hooks
+                new_entries.append(new_entry)
+        if new_entries:
+            filtered_events[event_name] = new_entries
+
+    return {"hooks": filtered_events}
+
+
+def _record_asset_write(
+    dest: Path,
+    rel_posix: str,
+    report: InitReport,
+    *,
+    force: bool,
+    is_memory: bool = False,
+) -> bool:
+    """Record asset status in InitReport and return True when the file should be written."""
+    if dest.is_symlink():
+        report.skipped_symlinks.append(rel_posix)
+        return False
+    if dest.exists():
+        # Never overwrite project memory even under --force
+        if is_memory or not force:
+            report.skipped.append(rel_posix)
+            return False
+        report.updated.append(rel_posix)
+        return True
+    report.copied.append(rel_posix)
+    return True
+
+
 def _sync_bootstrap_assets(
     agents_dir: Path,
     report: InitReport,
     *,
     force: bool,
     dry_run: bool,
+    minimal: bool = False,
 ) -> None:
     """Copy skills, rule, specialist agents, hooks, and seed memory into `.agents/`."""
     if not BOOTSTRAP_DIR.is_dir():
@@ -160,23 +246,38 @@ def _sync_bootstrap_assets(
         if src.is_dir():
             continue
         rel = src.relative_to(BOOTSTRAP_DIR)
+        if minimal and not _should_copy_minimal(rel):
+            continue
         rel_posix = rel.as_posix()
         dest = agents_dir / rel
-        if dest.is_symlink():
-            report.skipped_symlinks.append(rel_posix)
-            continue
         is_memory = bool(rel.parts and rel.parts[0].casefold() == "memory")
-        if dest.exists():
-            # Never overwrite project memory even under --force
-            if is_memory or not force:
-                report.skipped.append(rel_posix)
-                continue
-            report.updated.append(rel_posix)
-        else:
-            report.copied.append(rel_posix)
-        if not dry_run:
+        should_write = _record_asset_write(
+            dest, rel_posix, report, force=force, is_memory=is_memory
+        )
+        if should_write and not dry_run:
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dest)
+
+    if not minimal:
+        return
+
+    # Minimal rule (keeps terminal-runner and native /plan, /grill-me; drops general skills)
+    rule_rel = "rules/buddhi.md"
+    rule_dest = agents_dir / rule_rel
+    if _record_asset_write(rule_dest, rule_rel, report, force=force) and not dry_run:
+        rule_dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(MINIMAL_RULE_PATH, rule_dest)
+
+    # Filtered hooks.json referencing only MINIMAL_HOOKS
+    hooks_src = BOOTSTRAP_DIR / "hooks.json"
+    if hooks_src.is_file():
+        hooks_rel = "hooks.json"
+        hooks_dest = agents_dir / hooks_rel
+        if _record_asset_write(hooks_dest, hooks_rel, report, force=force) and not dry_run:
+            raw_hooks = json.loads(hooks_src.read_text(encoding="utf-8"))
+            filtered = _filter_hooks_config(raw_hooks, MINIMAL_HOOKS)
+            hooks_dest.parent.mkdir(parents=True, exist_ok=True)
+            hooks_dest.write_text(json.dumps(filtered, indent=2) + "\n", encoding="utf-8")
 
 
 def _merge_mcp_config(agents_dir: Path, repo_root: Path) -> None:
@@ -292,6 +393,11 @@ def init_command(
     exclude_all: bool = typer.Option(
         False, "--exclude-all", help="Add .buddhi/ and .agents/ to .git/info/exclude."
     ),
+    minimal: bool = typer.Option(
+        False,
+        "--minimal",
+        help="Install only TokenWise, Memory, and Code Graph rule, skills, hooks, and runner.",
+    ),
     as_json: bool = typer.Option(False, "--json", help="Emit JSON report."),
 ) -> None:
     """Bootstrap `.agents/` (skills, rule, specialist agents, hooks, MCP, memory) in a repo."""
@@ -302,13 +408,13 @@ def init_command(
     if dry_run:
         if agents_dir.is_dir():
             _cleanup_legacy_and_stale(agents_dir, report, dry_run=True)
-        _sync_bootstrap_assets(agents_dir, report, force=force, dry_run=True)
+        _sync_bootstrap_assets(agents_dir, report, force=force, dry_run=True, minimal=minimal)
         typer.echo(json.dumps(report.to_dict(), indent=2))
         return
 
     agents_dir.mkdir(parents=True, exist_ok=True)
     _cleanup_legacy_and_stale(agents_dir, report, dry_run=False)
-    _sync_bootstrap_assets(agents_dir, report, force=force, dry_run=False)
+    _sync_bootstrap_assets(agents_dir, report, force=force, dry_run=False, minimal=minimal)
     _harden_hooks_config(agents_dir)
     _merge_mcp_config(agents_dir, repo_root)
     _append_unique_lines(agents_dir / ".gitignore", ["memory.local/", "agent-memory-local/"])
@@ -319,6 +425,8 @@ def init_command(
         if excl is not None:
             entries = [".buddhi/", ".agents/"] if exclude_all else [".buddhi/"]
             _append_unique_lines(excl, entries)
+        else:
+            report.warnings.append("Skipped --exclude: no .git directory or gitdir file found.")
 
     graph_summary: dict[str, Any] | None = None
     if not no_graph:
@@ -354,5 +462,6 @@ def init_command(
         agents_count=agents_count,
         warnings=report.warnings,
         graph_summary=graph_summary,
+        minimal=minimal,
         console=console,
     )

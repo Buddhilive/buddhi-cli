@@ -37,6 +37,31 @@ RESERVED_NATIVE_COMMANDS: frozenset[str] = frozenset({"plan", "grill-me"})
 # Stale rules removed automatically by `buddhi init` when upgrading from older versions
 STALE_RULES: frozenset[str] = frozenset({"buddhi-mcp.md"})
 
+# Minimal bootstrap profile (`buddhi init --minimal`): TokenWise, Memory, and Code Graph only
+MINIMAL_SKILLS: frozenset[str] = frozenset(
+    {
+        "tokenwise",
+        "memory",
+        "okf-context",
+        "remember",
+        "code-navigation",
+        "status",
+    }
+)
+
+MINIMAL_AGENTS: frozenset[str] = frozenset(
+    {
+        "terminal-runner.md",
+    }
+)
+
+MINIMAL_HOOKS: frozenset[str] = frozenset(
+    {
+        "graph_context.py",
+        "tokenwise_hook.py",
+    }
+)
+
 # Default LiteRT-LM Serve settings (optional local model used by TokenWise evolution)
 DEFAULT_LITERT_BASE_URL = "http://127.0.0.1:8080"
 DEFAULT_LITERT_MODEL = "gemma-4-E2B-it"
