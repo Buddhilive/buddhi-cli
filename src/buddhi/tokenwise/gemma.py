@@ -12,6 +12,7 @@ from typing import Any
 
 from buddhi.core.config import DEFAULT_LITERT_BASE_URL
 from buddhi.tokenwise.filters import is_error_line
+from buddhi.tokenwise.litert import ensure_litert_server
 from buddhi.tokenwise.tokens import count_tokens
 
 DEFAULT_GEMMA_MODEL = "gemma4-e2b"
@@ -29,11 +30,14 @@ class GemmaConfig:
     timeout: float
     min_raw_tokens: int
     min_det_tokens: int
+    auto_start: bool = True
 
 
 def load_gemma_config() -> GemmaConfig:
     raw_enabled = os.environ.get("BUDDHI_TOKENWISE_GEMMA", "1").strip().lower()
     enabled = raw_enabled not in {"0", "false", "no", "off"}
+    raw_auto = os.environ.get("BUDDHI_LITERT_AUTOSTART", "1").strip().lower()
+    auto_start = raw_auto not in {"0", "false", "no", "off"}
     base_url = (
         (
             os.environ.get("BUDDHI_TOKENWISE_GEMMA_URL")
@@ -69,6 +73,7 @@ def load_gemma_config() -> GemmaConfig:
         timeout=max(0.5, timeout),
         min_raw_tokens=max(1, min_raw),
         min_det_tokens=max(1, min_det),
+        auto_start=auto_start,
     )
 
 
@@ -82,14 +87,23 @@ def _chat_completion(
 ) -> tuple[str | None, str | None]:
     """Call OpenAI-compatible /v1/chat/completions on warm litert-lm serve.
 
-    Returns (content, error_reason).
+    Checks `/v1/models` on `cfg.base_url` first and lazily spawns at most one
+    detached `litert-lm serve` process if unreachable. Returns (content, error_reason).
     """
     if not cfg.enabled:
         return None, "disabled"
+    selected_model, server_err = ensure_litert_server(
+        cfg.base_url,
+        cfg.model,
+        auto_start=cfg.auto_start,
+    )
+    if selected_model is None:
+        return None, server_err or "server_unreachable"
+
     url = f"{cfg.base_url}/v1/chat/completions"
     body = json.dumps(
         {
-            "model": cfg.model,
+            "model": selected_model,
             "messages": messages,
             "temperature": temperature,
             "max_tokens": max_tokens,

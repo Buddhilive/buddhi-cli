@@ -202,14 +202,22 @@ def test_init_minimal_installs_only_core_harness_assets(
     installed_hooks = {p.name for p in (agents_dir / "hooks").glob("*.py")}
     assert installed_hooks == MINIMAL_HOOKS
 
-    # Filtered hooks.json references only MINIMAL_HOOKS with hardened absolute paths
+    # Filtered hooks.json uses Antigravity named-hook schema with only MINIMAL_HOOKS
     hooks_cfg = json.loads((agents_dir / "hooks.json").read_text(encoding="utf-8"))
-    commands = [
-        h["command"]
-        for entries in hooks_cfg["hooks"].values()
-        for entry in entries
-        for h in entry.get("hooks", [])
-    ]
+    assert "hooks" not in hooks_cfg
+    assert "buddhi-guard" not in hooks_cfg
+    assert "buddhi-tokenwise" in hooks_cfg
+    commands = []
+    for spec in hooks_cfg.values():
+        assert isinstance(spec, dict)
+        for entries in spec.values():
+            if not isinstance(entries, list):
+                continue
+            for entry in entries:
+                if "hooks" in entry:
+                    commands.extend(h["command"] for h in entry["hooks"])
+                elif "command" in entry:
+                    commands.append(entry["command"])
     assert commands
     for cmd in commands:
         assert "autoharness_hook.py" not in cmd

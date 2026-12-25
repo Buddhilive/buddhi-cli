@@ -77,6 +77,37 @@ CREATE INDEX IF NOT EXISTS idx_tw_events_ts ON tw_events (ts);
 CREATE INDEX IF NOT EXISTS idx_tw_events_sig ON tw_events (command_sig);
 CREATE INDEX IF NOT EXISTS idx_tw_blobs_sig ON tw_blobs (command_sig);
 CREATE INDEX IF NOT EXISTS idx_tw_rules_sig ON tw_rules (command_sig, active);
+
+CREATE TABLE IF NOT EXISTS tw_runs (
+    tool_call_id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    tool_name TEXT NOT NULL,
+    command_sig TEXT NOT NULL,
+    raw_command TEXT NOT NULL,
+    filter_name TEXT NOT NULL,
+    engine TEXT NOT NULL,
+    raw_tokens INTEGER NOT NULL,
+    det_tokens INTEGER NOT NULL,
+    out_tokens INTEGER NOT NULL,
+    saved_tokens INTEGER NOT NULL,
+    exit_code INTEGER NOT NULL,
+    duration_ms REAL NOT NULL,
+    blob_id TEXT,
+    rule_id TEXT,
+    det_text TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    mirrored INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS tw_subagents (
+    tool_call_id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    type_name TEXT NOT NULL,
+    role TEXT NOT NULL,
+    model TEXT NOT NULL,
+    started_at_ms REAL NOT NULL,
+    created_at TEXT NOT NULL
+) STRICT;
 """
 
 
@@ -521,6 +552,158 @@ class TokenWiseStore:
         return self._row_to_rule(target) if target is not None else None
 
 
+    # --- Two-stage wrapper runs & subagent spans ---
+
+    def save_run(
+        self,
+        *,
+        tool_call_id: str,
+        session_id: str,
+        tool_name: str,
+        command_sig: str,
+        raw_command: str,
+        filter_name: str,
+        engine: str,
+        raw_tokens: int,
+        det_tokens: int,
+        out_tokens: int,
+        exit_code: int,
+        duration_ms: float,
+        blob_id: str | None = None,
+        rule_id: str | None = None,
+        det_text: str = "",
+        max_runs: int = 500,
+    ) -> None:
+        if not tool_call_id:
+            return
+        saved_tokens = max(0, raw_tokens - out_tokens)
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO tw_runs (
+                    tool_call_id, session_id, tool_name, command_sig, raw_command,
+                    filter_name, engine, raw_tokens, det_tokens, out_tokens,
+                    saved_tokens, exit_code, duration_ms, blob_id, rule_id,
+                    det_text, created_at, mirrored
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+                """,
+                (
+                    tool_call_id,
+                    session_id,
+                    tool_name,
+                    command_sig,
+                    raw_command[:500],
+                    filter_name,
+                    engine,
+                    int(raw_tokens),
+                    int(det_tokens),
+                    int(out_tokens),
+                    int(saved_tokens),
+                    int(exit_code),
+                    round(float(duration_ms), 3),
+                    blob_id,
+                    rule_id,
+                    det_text[:64000],
+                    utc_now_iso(),
+                ),
+            )
+            conn.execute(
+                """
+                DELETE FROM tw_runs
+                WHERE tool_call_id NOT IN (
+                    SELECT tool_call_id FROM tw_runs ORDER BY created_at DESC LIMIT ?
+                )
+                """,
+                (max_runs,),
+            )
+
+    def get_run(self, tool_call_id: str) -> dict[str, Any] | None:
+        if not tool_call_id:
+            return None
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM tw_runs WHERE tool_call_id = ? LIMIT 1",
+                (tool_call_id,),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def mark_run_mirrored(
+        self,
+        tool_call_id: str,
+        *,
+        engine: str | None = None,
+        filter_name: str | None = None,
+        out_tokens: int | None = None,
+        saved_tokens: int | None = None,
+    ) -> None:
+        if not tool_call_id:
+            return
+        with self._connect() as conn:
+            if engine is not None and out_tokens is not None and saved_tokens is not None:
+                conn.execute(
+                    """
+                    UPDATE tw_runs
+                    SET mirrored = 1,
+                        engine = ?,
+                        filter_name = COALESCE(?, filter_name),
+                        out_tokens = ?,
+                        saved_tokens = ?
+                    WHERE tool_call_id = ?
+                    """,
+                    (engine, filter_name, int(out_tokens), int(saved_tokens), tool_call_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE tw_runs SET mirrored = 1 WHERE tool_call_id = ?",
+                    (tool_call_id,),
+                )
+
+    def save_subagent_start(
+        self,
+        *,
+        tool_call_id: str,
+        session_id: str,
+        type_name: str,
+        role: str,
+        model: str,
+        started_at_ms: float,
+    ) -> None:
+        if not tool_call_id:
+            return
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO tw_subagents (
+                    tool_call_id, session_id, type_name, role, model, started_at_ms, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    tool_call_id,
+                    session_id,
+                    type_name,
+                    role[:120],
+                    model[:80],
+                    float(started_at_ms),
+                    utc_now_iso(),
+                ),
+            )
+
+    def pop_subagent_start(self, tool_call_id: str) -> dict[str, Any] | None:
+        if not tool_call_id:
+            return None
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM tw_subagents WHERE tool_call_id = ? LIMIT 1",
+                (tool_call_id,),
+            ).fetchone()
+            if row is not None:
+                conn.execute(
+                    "DELETE FROM tw_subagents WHERE tool_call_id = ?",
+                    (tool_call_id,),
+                )
+        return dict(row) if row is not None else None
+
+
 def mirror_to_duckdb(
     *,
     repo_root: Path | str,
@@ -533,6 +716,7 @@ def mirror_to_duckdb(
     saved_tokens: int,
     duration_ms: float,
     fallback_reason: str | None = None,
+    exit_code: int | None = None,
 ) -> None:
     """Best-effort mirror of TokenWise savings event into Buddhi DuckDB metrics store."""
     try:
@@ -540,6 +724,17 @@ def mirror_to_duckdb(
 
         if not is_duckdb_available():
             return
+        status = "error" if (exit_code is not None and exit_code != 0) else "ok"
+        meta: dict[str, Any] = {
+            "engine": engine,
+            "filter": filter_name,
+            "raw_tokens": raw_tokens,
+            "out_tokens": out_tokens,
+            "saved_tokens": saved_tokens,
+            "fallback_reason": fallback_reason,
+        }
+        if exit_code is not None:
+            meta["exit_code"] = exit_code
         record_event(
             source="tokenwise",
             tool_or_cmd=tool_name,
@@ -547,14 +742,40 @@ def mirror_to_duckdb(
             repo_id=compute_repo_id(repo_root),
             est_tokens=saved_tokens,
             duration_ms=duration_ms,
-            status="ok",
+            status=status,
+            metadata=meta,
+        )
+    except Exception:
+        return
+
+
+def mirror_subagent_to_duckdb(
+    *,
+    repo_root: Path | str,
+    type_name: str,
+    role: str,
+    model: str,
+    duration_ms: float,
+    status: str = "ok",
+) -> None:
+    """Best-effort mirror of subagent delegation (e.g. terminal-runner) into DuckDB."""
+    try:
+        from buddhi.metrics import is_duckdb_available, record_event
+
+        if not is_duckdb_available():
+            return
+        record_event(
+            source="subagent",
+            tool_or_cmd=type_name,
+            action=role or type_name,
+            repo_id=compute_repo_id(repo_root),
+            est_tokens=0,
+            duration_ms=duration_ms,
+            status=status,
             metadata={
-                "engine": engine,
-                "filter": filter_name,
-                "raw_tokens": raw_tokens,
-                "out_tokens": out_tokens,
-                "saved_tokens": saved_tokens,
-                "fallback_reason": fallback_reason,
+                "type_name": type_name,
+                "role": role,
+                "model": model,
             },
         )
     except Exception:

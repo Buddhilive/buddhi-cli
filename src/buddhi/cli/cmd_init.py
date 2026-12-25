@@ -166,45 +166,52 @@ def _should_copy_minimal(rel: Path) -> bool:
     return False
 
 
+def _handler_script_name(handler: dict[str, Any]) -> str | None:
+    cmd = handler.get("command")
+    if not isinstance(cmd, str):
+        return None
+    parts = cmd.strip().split()
+    if len(parts) == 2 and parts[0] in {"python", "python3"}:
+        return parts[1].replace("\\", "/").rsplit("/", 1)[-1]
+    return None
+
+
 def _filter_hooks_config(
     hooks_data: dict[str, Any], allowed_scripts: frozenset[str]
 ) -> dict[str, Any]:
-    """Filter a parsed hooks.json mapping to keep only entries matching allowed_scripts."""
-    hooks_root = hooks_data.get("hooks")
-    if not isinstance(hooks_root, dict):
-        return {"hooks": {}}
-
-    filtered_events: dict[str, list[dict[str, Any]]] = {}
-    for event_name, entries in hooks_root.items():
-        if not isinstance(entries, list):
+    """Filter an Antigravity named-hook hooks.json mapping to allowed_scripts."""
+    filtered: dict[str, dict[str, Any]] = {}
+    for hook_name, spec in hooks_data.items():
+        if not isinstance(spec, dict):
             continue
-        new_entries: list[dict[str, Any]] = []
-        for entry in entries:
-            if not isinstance(entry, dict):
+        new_spec: dict[str, Any] = {}
+        for event_name, entries in spec.items():
+            if not isinstance(entries, list):
+                if event_name == "enabled":
+                    new_spec[event_name] = entries
                 continue
-            nested = entry.get("hooks")
-            if not isinstance(nested, list):
-                continue
-            kept_hooks: list[dict[str, Any]] = []
-            for hook in nested:
-                if not isinstance(hook, dict):
+            kept_entries: list[dict[str, Any]] = []
+            for entry in entries:
+                if not isinstance(entry, dict):
                     continue
-                cmd = hook.get("command")
-                if not isinstance(cmd, str):
-                    continue
-                parts = cmd.strip().split()
-                if len(parts) == 2 and parts[0] in {"python", "python3"}:
-                    script_name = parts[1].replace("\\", "/").rsplit("/", 1)[-1]
-                    if script_name in allowed_scripts:
-                        kept_hooks.append(dict(hook))
-            if kept_hooks:
-                new_entry = dict(entry)
-                new_entry["hooks"] = kept_hooks
-                new_entries.append(new_entry)
-        if new_entries:
-            filtered_events[event_name] = new_entries
-
-    return {"hooks": filtered_events}
+                nested = entry.get("hooks")
+                if isinstance(nested, list):
+                    kept_hooks = [
+                        dict(h)
+                        for h in nested
+                        if isinstance(h, dict) and _handler_script_name(h) in allowed_scripts
+                    ]
+                    if kept_hooks:
+                        new_entry = dict(entry)
+                        new_entry["hooks"] = kept_hooks
+                        kept_entries.append(new_entry)
+                elif _handler_script_name(entry) in allowed_scripts:
+                    kept_entries.append(dict(entry))
+            if kept_entries:
+                new_spec[event_name] = kept_entries
+        if new_spec:
+            filtered[hook_name] = new_spec
+    return filtered
 
 
 def _record_asset_write(
@@ -319,6 +326,22 @@ def _quote_cmd_arg(value: str) -> str:
     return value
 
 
+def _harden_handler_command(handler: dict[str, Any], agents_dir: Path, py_exe: str) -> bool:
+    cmd = handler.get("command")
+    if not isinstance(cmd, str):
+        return False
+    parts = cmd.strip().split()
+    if len(parts) == 2 and parts[0] in {"python", "python3"}:
+        rel_script = parts[1].replace("\\", "/")
+        if rel_script.startswith("hooks/") and rel_script.endswith(".py"):
+            abs_script = (agents_dir / rel_script).resolve()
+            new_cmd = f"{py_exe} {_quote_cmd_arg(str(abs_script))}"
+            if new_cmd != cmd:
+                handler["command"] = new_cmd
+                return True
+    return False
+
+
 def _harden_hooks_config(agents_dir: Path) -> None:
     """Rewrite relative `python hooks/<script>.py` commands to absolute interpreter & paths."""
     hooks_path = agents_dir / "hooks.json"
@@ -331,36 +354,26 @@ def _harden_hooks_config(agents_dir: Path) -> None:
     except (OSError, ValueError):
         return
 
-    hooks_root = data.get("hooks")
-    if not isinstance(hooks_root, dict):
-        return
-
     py_exe = _quote_cmd_arg(sys.executable)
     changed = False
-    for entries in hooks_root.values():
-        if not isinstance(entries, list):
+    for spec in data.values():
+        if not isinstance(spec, dict):
             continue
-        for entry in entries:
-            if not isinstance(entry, dict):
+        for entries in spec.values():
+            if not isinstance(entries, list):
                 continue
-            nested = entry.get("hooks")
-            if not isinstance(nested, list):
-                continue
-            for hook in nested:
-                if not isinstance(hook, dict):
+            for entry in entries:
+                if not isinstance(entry, dict):
                     continue
-                cmd = hook.get("command")
-                if not isinstance(cmd, str):
-                    continue
-                parts = cmd.strip().split()
-                if len(parts) == 2 and parts[0] in {"python", "python3"}:
-                    rel_script = parts[1].replace("\\", "/")
-                    if rel_script.startswith("hooks/") and rel_script.endswith(".py"):
-                        abs_script = (agents_dir / rel_script).resolve()
-                        new_cmd = f"{py_exe} {_quote_cmd_arg(str(abs_script))}"
-                        if new_cmd != cmd:
-                            hook["command"] = new_cmd
+                nested = entry.get("hooks")
+                if isinstance(nested, list):
+                    for hook in nested:
+                        if isinstance(hook, dict) and _harden_handler_command(
+                            hook, agents_dir, py_exe
+                        ):
                             changed = True
+                elif _harden_handler_command(entry, agents_dir, py_exe):
+                    changed = True
 
     if changed:
         tmp = hooks_path.with_suffix(f".json.tmp-{os.getpid()}")

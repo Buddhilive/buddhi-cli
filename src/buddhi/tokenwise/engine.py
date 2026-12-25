@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 import json
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -18,6 +20,7 @@ from buddhi.tokenwise.gemma import load_gemma_config, summarize_with_gemma
 from buddhi.tokenwise.report import format_savings_card
 from buddhi.tokenwise.store import (
     TokenWiseStore,
+    mirror_subagent_to_duckdb,
     mirror_to_duckdb,
     sha256_text,
     tokenwise_db_path,
@@ -31,6 +34,12 @@ _MIN_SAVED_RATIO = 0.15
 _READ_TOOLS: frozenset[str] = frozenset({"read_file", "view_file", "read", "buddhi_read"})
 _CMD_TOOLS: frozenset[str] = frozenset(
     {"run_command", "bash", "shell", "execute_command", "powershell", "pwsh"}
+)
+_SUBAGENT_TOOL = "invoke_subagent"
+_SKIP_WRAP_SUBSTRINGS: tuple[str, ...] = (
+    "buddhi.tokenwise.wrap",
+    "buddhi tokenwise",
+    "litert-lm",
 )
 
 
@@ -120,6 +129,201 @@ def _handle_repeat_read(
     return {}
 
 
+def _quote_shell_arg(value: str) -> str:
+    if sys.platform == "win32":
+        return "'" + value.replace("'", "''") + "'"
+    return "'" + value.replace("'", "'\\''") + "'"
+
+
+def _build_wrapped_command(
+    *,
+    raw_command: str,
+    tool_call_id: str,
+    session_id: str,
+    repo_root: Path,
+    tool_name: str,
+    python_exe: str | None = None,
+) -> str:
+    py = python_exe or sys.executable
+    b64 = base64.b64encode(raw_command.encode("utf-8")).decode("ascii")
+    args = [
+        "-m",
+        "buddhi.tokenwise.wrap",
+        "--tool-call-id",
+        _quote_shell_arg(tool_call_id),
+        "--session-id",
+        _quote_shell_arg(session_id),
+        "--repo-root",
+        _quote_shell_arg(str(repo_root)),
+        "--tool-name",
+        _quote_shell_arg(tool_name),
+        "--cmd-b64",
+        b64,
+    ]
+    if sys.platform == "win32":
+        py_part = f"& {_quote_shell_arg(py)}" if any(ch.isspace() for ch in py) else py
+        return " ".join([py_part, *args])
+    py_part = _quote_shell_arg(py) if any(ch.isspace() for ch in py) else py
+    return " ".join([py_part, *args])
+
+
+def handle_pre_tool_use(
+    payload: dict[str, Any],
+    *,
+    repo_root: Path | None = None,
+    store: TokenWiseStore | None = None,
+) -> dict[str, Any]:
+    """Handle Antigravity PreToolUse hook: wrap `run_command` and record subagent starts."""
+    try:
+        tool_call = payload.get("toolCall") or {}
+        if not isinstance(tool_call, dict):
+            return {}
+        tool_name = str(tool_call.get("name") or "")
+        tool_call_id = str(tool_call.get("id") or "")
+        args = tool_call.get("args") or {}
+        if not isinstance(args, dict):
+            args = {}
+        lower_name = tool_name.lower()
+        root = repo_root or resolve_repo_root(str(payload.get("cwd") or Path.cwd()))
+        session_id = _extract_session_id(payload)
+
+        if lower_name == _SUBAGENT_TOOL:
+            type_name = str(args.get("TypeName") or args.get("type_name") or "").strip()
+            if type_name == "terminal-runner":
+                tw_store = store or TokenWiseStore(tokenwise_db_path(root))
+                tw_store.save_subagent_start(
+                    tool_call_id=tool_call_id,
+                    session_id=session_id,
+                    type_name=type_name,
+                    role=str(args.get("Role") or args.get("role") or ""),
+                    model=str(args.get("Model") or args.get("model") or "inherit"),
+                    started_at_ms=time.time() * 1000.0,
+                )
+            return {}
+
+        if lower_name not in _CMD_TOOLS:
+            return {}
+        if bool(args.get("IsDaemon")):
+            return {}
+        raw_command = str(args.get("CommandLine") or args.get("command") or args.get("cmd") or "")
+        if not raw_command.strip():
+            return {}
+        lower_cmd = raw_command.lower()
+        if any(marker in lower_cmd for marker in _SKIP_WRAP_SUBSTRINGS):
+            return {}
+
+        wrapped = _build_wrapped_command(
+            raw_command=raw_command,
+            tool_call_id=tool_call_id,
+            session_id=session_id,
+            repo_root=root,
+            tool_name=tool_name,
+        )
+        return {"decision": "allow", "overwrite": {"CommandLine": wrapped}}
+    except Exception:  # noqa: BLE001 - strict fail-open
+        return {}
+
+
+def _handle_post_wrapped_run(
+    *,
+    store: TokenWiseStore,
+    repo_root: Path,
+    tool_call_id: str,
+    session_id: str,
+) -> dict[str, Any]:
+    """Host-side Stage 2: mirror wrapped run to DuckDB and optionally upgrade with Gemma."""
+    run = store.get_run(tool_call_id)
+    if run is None or int(run.get("mirrored") or 0):
+        return {}
+
+    raw_tokens = int(run.get("raw_tokens") or 0)
+    det_tokens = int(run.get("det_tokens") or raw_tokens)
+    out_tokens = int(run.get("out_tokens") or raw_tokens)
+    engine = str(run.get("engine") or "passthrough")
+    filter_name = str(run.get("filter_name") or "none")
+    command_sig = str(run.get("command_sig") or "")
+    raw_command = str(run.get("raw_command") or "")
+    tool_name = str(run.get("tool_name") or "run_command")
+    duration_ms = float(run.get("duration_ms") or 0.0)
+    exit_code = int(run.get("exit_code") or 0)
+    blob_id = run.get("blob_id")
+    det_text = str(run.get("det_text") or "")
+
+    fallback_reason: str | None = None
+    gemma_cfg = load_gemma_config()
+    if (
+        det_text
+        and raw_tokens >= gemma_cfg.min_raw_tokens
+        and det_tokens >= gemma_cfg.min_det_tokens
+    ):
+        summary, err = summarize_with_gemma(
+            det_text,
+            command=raw_command,
+            det_tokens=det_tokens,
+            cfg=gemma_cfg,
+        )
+        if summary is not None and blob_id:
+            card = format_savings_card(raw_tokens, count_tokens(summary), str(blob_id))
+            final_text = f"{summary}\n{card}"
+            final_tokens = count_tokens(final_text)
+            if final_tokens < out_tokens:
+                saved = max(0, raw_tokens - final_tokens)
+                gemma_filter = f"{filter_name}+gemma"
+                store.mark_run_mirrored(
+                    tool_call_id,
+                    engine="gemma",
+                    filter_name=gemma_filter,
+                    out_tokens=final_tokens,
+                    saved_tokens=saved,
+                )
+                store.record_event(
+                    session_id=session_id,
+                    repo_id=compute_repo_id(repo_root),
+                    tool_name=tool_name,
+                    command_sig=command_sig,
+                    raw_command=raw_command,
+                    filter_name=gemma_filter,
+                    engine="gemma",
+                    raw_tokens=raw_tokens,
+                    out_tokens=final_tokens,
+                    duration_ms=duration_ms,
+                    blob_id=str(blob_id),
+                    rule_id=run.get("rule_id"),
+                )
+                mirror_to_duckdb(
+                    repo_root=repo_root,
+                    tool_name=tool_name,
+                    command_sig=command_sig,
+                    engine="gemma",
+                    filter_name=gemma_filter,
+                    raw_tokens=raw_tokens,
+                    out_tokens=final_tokens,
+                    saved_tokens=saved,
+                    duration_ms=duration_ms,
+                    exit_code=exit_code,
+                )
+                return {"overwriteResult": final_text}
+        else:
+            fallback_reason = err
+
+    saved_tokens = max(0, raw_tokens - out_tokens)
+    store.mark_run_mirrored(tool_call_id)
+    mirror_to_duckdb(
+        repo_root=repo_root,
+        tool_name=tool_name,
+        command_sig=command_sig,
+        engine=engine,
+        filter_name=filter_name,
+        raw_tokens=raw_tokens,
+        out_tokens=out_tokens,
+        saved_tokens=saved_tokens,
+        duration_ms=duration_ms,
+        fallback_reason=fallback_reason,
+        exit_code=exit_code,
+    )
+    return {}
+
+
 def handle_post_tool_use(
     payload: dict[str, Any],
     *,
@@ -129,23 +333,58 @@ def handle_post_tool_use(
     """Process an Antigravity PostToolUse hook payload. Fail-open: returns {} on skip/error."""
     t0 = time.perf_counter_ns()
     try:
-        if payload.get("error"):
-            return {}
         tool_call = payload.get("toolCall") or {}
         if not isinstance(tool_call, dict):
             return {}
         tool_name = str(tool_call.get("name") or "")
+        tool_call_id = str(tool_call.get("id") or "")
         args = tool_call.get("args") or {}
         if not isinstance(args, dict):
             args = {}
-        result_text = payload.get("result")
-        if not isinstance(result_text, str) or not result_text:
-            return {}
-
         lower_name = tool_name.lower()
         root = repo_root or resolve_repo_root(str(payload.get("cwd") or Path.cwd()))
-        tw_store = store or TokenWiseStore(tokenwise_db_path(root))
         session_id = _extract_session_id(payload)
+
+        if lower_name == _SUBAGENT_TOOL:
+            tw_store = store or TokenWiseStore(tokenwise_db_path(root))
+            start = tw_store.pop_subagent_start(tool_call_id)
+            type_name = str(
+                (start or {}).get("type_name")
+                or args.get("TypeName")
+                or args.get("type_name")
+                or ""
+            ).strip()
+            if type_name == "terminal-runner":
+                started_ms = float((start or {}).get("started_at_ms") or 0.0)
+                dur_ms = max(0.0, (time.time() * 1000.0) - started_ms) if started_ms else 0.0
+                status = "error" if payload.get("error") else "ok"
+                mirror_subagent_to_duckdb(
+                    repo_root=root,
+                    type_name=type_name,
+                    role=str((start or {}).get("role") or args.get("Role") or ""),
+                    model=str((start or {}).get("model") or args.get("Model") or "inherit"),
+                    duration_ms=dur_ms,
+                    status=status,
+                )
+            return {}
+
+        result_text = payload.get("result")
+        if not isinstance(result_text, str) or not result_text:
+            # Antigravity PostToolUse omits `result`: hand off Stage 2 from wrapper run.
+            if lower_name in _CMD_TOOLS and tool_call_id:
+                tw_store = store or TokenWiseStore(tokenwise_db_path(root))
+                return _handle_post_wrapped_run(
+                    store=tw_store,
+                    repo_root=root,
+                    tool_call_id=tool_call_id,
+                    session_id=session_id,
+                )
+            return {}
+
+        if payload.get("error"):
+            return {}
+
+        tw_store = store or TokenWiseStore(tokenwise_db_path(root))
         step_idx = int(payload.get("stepIdx") or 0)
 
         if lower_name in _READ_TOOLS:

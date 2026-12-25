@@ -230,3 +230,154 @@ def test_hook_script_fail_open() -> None:
     )
     assert proc.returncode == 0
     assert json.loads(proc.stdout.strip()) == {}
+
+
+def test_pre_tool_use_wraps_run_command_and_skips_excluded(tmp_path: Path) -> None:
+    from buddhi.tokenwise.engine import handle_pre_tool_use
+
+    resp = handle_pre_tool_use(
+        {
+            "hookEventName": "PreToolUse",
+            "conversationId": "c1",
+            "toolCall": {
+                "id": "tc-1",
+                "name": "run_command",
+                "args": {"CommandLine": "uv run pytest -q"},
+            },
+        },
+        repo_root=tmp_path,
+    )
+    assert resp["decision"] == "allow"
+    assert "buddhi.tokenwise.wrap" in resp["overwrite"]["CommandLine"]
+    assert "--cmd-b64" in resp["overwrite"]["CommandLine"]
+
+    # Skip daemon commands and recursive tokenwise/litert-lm calls
+    for skip_args in (
+        {"CommandLine": "npm run dev", "IsDaemon": True},
+        {"CommandLine": "buddhi tokenwise report"},
+        {"CommandLine": "litert-lm serve --port 9379"},
+    ):
+        assert (
+            handle_pre_tool_use(
+                {
+                    "hookEventName": "PreToolUse",
+                    "toolCall": {"id": "tc-skip", "name": "run_command", "args": skip_args},
+                },
+                repo_root=tmp_path,
+            )
+            == {}
+        )
+
+
+def test_two_stage_wrap_and_post_tool_use_handoff(tmp_path: Path) -> None:
+    from buddhi.tokenwise.wrap import run_wrapped
+
+    cmd = (
+        f'{sys.executable} -c "import sys; '
+        "print('\\n'.join(f'tests/t.py::test_{i} PASSED' for i in range(120))); "
+        "print('FAILED tests/t.py::test_bad'); "
+        'sys.exit(3)"'
+    )
+    rc = run_wrapped(
+        raw_command=cmd,
+        tool_call_id="tc-wrap-1",
+        session_id="conv-wrap",
+        repo_root=tmp_path,
+    )
+    assert rc == 3
+
+    store = TokenWiseStore(tmp_path / ".buddhi" / "tokenwise.db")
+    run = store.get_run("tc-wrap-1")
+    assert run is not None
+    assert run["exit_code"] == 3
+    assert run["engine"] == "deterministic"
+    assert run["blob_id"] is not None
+    assert run["mirrored"] == 0
+
+    with patch("buddhi.tokenwise.engine.mirror_to_duckdb") as mock_mirror:
+        resp = handle_post_tool_use(
+            {
+                "hookEventName": "PostToolUse",
+                "conversationId": "conv-wrap",
+                "toolCall": {"id": "tc-wrap-1", "name": "run_command", "args": {}},
+            },
+            repo_root=tmp_path,
+            store=store,
+        )
+        assert resp == {}
+        mock_mirror.assert_called_once()
+        assert mock_mirror.call_args.kwargs["exit_code"] == 3
+
+    run_after = store.get_run("tc-wrap-1")
+    assert run_after is not None and run_after["mirrored"] == 1
+
+
+def test_terminal_runner_subagent_metrics(tmp_path: Path) -> None:
+    from buddhi.tokenwise.engine import handle_pre_tool_use
+
+    store = TokenWiseStore(tmp_path / ".buddhi" / "tokenwise.db")
+    pre = handle_pre_tool_use(
+        {
+            "hookEventName": "PreToolUse",
+            "conversationId": "conv-sub",
+            "toolCall": {
+                "id": "sub-1",
+                "name": "invoke_subagent",
+                "args": {"TypeName": "terminal-runner", "Role": "Test Runner", "Model": "flash"},
+            },
+        },
+        repo_root=tmp_path,
+        store=store,
+    )
+    assert pre == {}
+
+    with patch("buddhi.tokenwise.engine.mirror_subagent_to_duckdb") as mock_sub:
+        post = handle_post_tool_use(
+            {
+                "hookEventName": "PostToolUse",
+                "conversationId": "conv-sub",
+                "toolCall": {
+                    "id": "sub-1",
+                    "name": "invoke_subagent",
+                    "args": {"TypeName": "terminal-runner"},
+                },
+            },
+            repo_root=tmp_path,
+            store=store,
+        )
+        assert post == {}
+        mock_sub.assert_called_once()
+        assert mock_sub.call_args.kwargs["type_name"] == "terminal-runner"
+        assert mock_sub.call_args.kwargs["role"] == "Test Runner"
+        assert mock_sub.call_args.kwargs["status"] == "ok"
+
+
+def test_litert_single_instance_spawn_and_model_selection(tmp_path: Path) -> None:
+    from buddhi.tokenwise.litert import ensure_litert_server, select_model
+
+    assert select_model(["other-1", "gemma-4-E2B-it"], "gemma4-e2b") == "gemma-4-E2B-it"
+    assert select_model(["gemma4-e2b", "gemma-4-E2B-it"], "gemma4-e2b") == "gemma4-e2b"
+
+    # Server already running: never spawns
+    with (
+        patch("buddhi.tokenwise.litert.probe_litert_models", return_value=["gemma-4-E2B-it"]),
+        patch("buddhi.tokenwise.litert._spawn_detached_server") as mock_spawn,
+    ):
+        model, err = ensure_litert_server(
+            "http://127.0.0.1:9379", "gemma4-e2b", buddhi_home=tmp_path
+        )
+        assert model == "gemma-4-E2B-it" and err is None
+        mock_spawn.assert_not_called()
+
+    # Server down: spawns exactly once within cooldown
+    with (
+        patch("buddhi.tokenwise.litert.probe_litert_models", return_value=None),
+        patch("buddhi.tokenwise.litert.shutil.which", return_value="litert-lm"),
+        patch("buddhi.tokenwise.litert._spawn_detached_server", return_value=4242) as mock_spawn,
+    ):
+        m1, e1 = ensure_litert_server("http://127.0.0.1:9379", "gemma4-e2b", buddhi_home=tmp_path)
+        m2, e2 = ensure_litert_server("http://127.0.0.1:9379", "gemma4-e2b", buddhi_home=tmp_path)
+        assert m1 is None and e1 == "server_starting"
+        assert m2 is None and e2 == "server_starting"
+        assert mock_spawn.call_count == 1
+

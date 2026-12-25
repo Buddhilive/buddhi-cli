@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""TokenWise PostToolUse & Stop lifecycle hook for Google Antigravity.
+"""TokenWise PreToolUse, PostToolUse & Stop lifecycle hook for Google Antigravity.
 
-Trims verbose tool outputs via deterministic filters, learned rules, and optional
-Gemma 4 (warm `litert-lm serve`), tracks repeat file reads, records token savings
-metrics, and runs lightweight self-evolution on Stop. Always fail-open (exits 0).
+- PreToolUse: wraps `run_command` via `overwrite` so output is compressed inside
+  the sandbox and saved to `.buddhi/tokenwise.db`; records `terminal-runner` starts.
+- PostToolUse: reads wrapped run metadata on host to run optional Gemma 4 via
+  `127.0.0.1:9379` (single-instance lazy spawn) and mirror all metrics to DuckDB.
+- Stop: runs lightweight self-evolution. Always fail-open (exits 0).
 """
 
 from __future__ import annotations
@@ -30,10 +32,16 @@ def main() -> None:
             print(json.dumps({}))
             return
 
-        from buddhi.tokenwise.engine import handle_post_tool_use, handle_stop_hook
+        from buddhi.tokenwise.engine import (
+            handle_post_tool_use,
+            handle_pre_tool_use,
+            handle_stop_hook,
+        )
 
         event_name = str(payload.get("hookEventName") or "").strip()
-        if event_name == "Stop":
+        if event_name == "PreToolUse":
+            response = handle_pre_tool_use(payload, repo_root=_repo_root)
+        elif event_name == "Stop":
             response = handle_stop_hook(payload, repo_root=_repo_root)
         else:
             response = handle_post_tool_use(payload, repo_root=_repo_root)

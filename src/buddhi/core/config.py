@@ -63,7 +63,7 @@ MINIMAL_HOOKS: frozenset[str] = frozenset(
 )
 
 # Default LiteRT-LM Serve settings (optional local model used by TokenWise evolution)
-DEFAULT_LITERT_BASE_URL = "http://127.0.0.1:8080"
+DEFAULT_LITERT_BASE_URL = "http://127.0.0.1:9379"
 DEFAULT_LITERT_MODEL = "gemma-4-E2B-it"
 DEFAULT_LITERT_CONNECT_TIMEOUT = 0.5
 DEFAULT_LITERT_READ_TIMEOUT = 1.5
