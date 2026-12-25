@@ -116,7 +116,7 @@ When you create or revise a skill:
 - Refactor restatements into a leading word where one fits.
 - Keep examples short and realistic.
 - Add no README, changelog, or extra docs unless the skill instructs the agent when to read them.
-- Run `buddhi scripts ste-lint` on edited `SKILL.md` and `references/` files alongside the skill validator.
+- Run manual frontmatter/style check on edited `SKILL.md` and `references/` files alongside the skill validator.
 
 ## Done
 

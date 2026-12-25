@@ -5,7 +5,7 @@ description: Ratchet source file size so every file stays small enough for an ag
 
 # Ratchet Files
 
-A source file exceeds budget when it passes one-pass reading limits (8,000 tokens, or bytes / 4, unless the repo sets another cap). [`buddhi scripts check-file-size`](scripts/buddhi scripts check-file-size) owns what counts as source, the budget, the ratchet, and the split rules. Run it with `--help` before anything else.
+A source file exceeds budget when it passes one-pass reading limits (8,000 tokens, or bytes / 4, unless the repo sets another cap). Check file sizes against the repo's configured budget before splitting files.
 
 ## Splitting
 
@@ -28,5 +28,5 @@ Done when every selected file sits under budget in its own commit, behavior chec
 
 Never install the hook without explicit user approval, even when asked to set up the repository. Installing it freezes every file already over budget, so audit first while leaving the repository untouched:
 
-1. Run `buddhi scripts check-file-size --all` from the repository root.
+1. Run targeted verification command from the repository root.
 2. Ask once with every approval detail: how many files the hook freezes, the largest files (excluding generated or vendored files), and the token budget. Default the budget to 8,000 unless changed, and name which pre-commit runner will run the hook.

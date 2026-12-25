@@ -195,6 +195,6 @@ Review: $ARGUMENTS
 
 If you give no arguments, review `git diff --staged` or `git diff` (unstaged changes).
 
-Run `buddhi scripts ste-lint` on changed docs, skills, and prompts.
+Run manual checklist review on changed docs, skills, and prompts.
 
 For each issue found, cite the file and line number. Group findings by category. End with a clean or not-clean verdict.

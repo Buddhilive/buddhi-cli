@@ -64,7 +64,7 @@ Default profile: **Standard (AA)**. Confirm the profile with the user if unspeci
 14. **Decision Memory**: Record choices between equally conformant alternatives in `A11Y-DECISIONS.md`, indexed by pattern.
 15. **Exception Memory**: Record accepted WCAG deviations in `EXCEPTIONS.md` with owner, approver, issue link, and expiry.
 16. **Release Evidence**: Ensure `REPORT.md` exists and is newer than the last interface change before delivering to end users.
-17. **Static Gate**: Run `buddhi scripts verify-a11y` via `terminal-runner` (or MCP tool `verify_a11y`) before delivery and record findings in `REPORT.md`.
+17. **Static Gate**: Run manual and automated accessibility checks before delivery and record findings in `REPORT.md`.
 18. **Independent Verification**: Reproduce Section 7 automated tests with a verifier that did not write the code (dispatch an unprimed subagent via `invoke_subagent` for `fresh-context` tests).
 19. **Mode Awareness**: Apply rules proactively when writing new code. Prioritize targeted fixes by severity when reviewing existing code.
 
@@ -116,7 +116,7 @@ Load only the guide matching the component you are building or reviewing:
 
 ## 3. Technical Standards (POUR Summary)
 
-- **Perceivable**: Keep text contrast >= 4.5:1 (3:1 large, 3:1 UI components). Compute with `buddhi scripts contrast` or MCP `check_contrast`. Every `<img>` needs `alt` (`alt=""` only for decorative images). Prerecorded media needs captions. Sound > 3s needs pause/mute controls.
+- **Perceivable**: Keep text contrast >= 4.5:1 (3:1 large, 3:1 UI components). Verify contrast ratios with your project or browser tooling. Every `<img>` needs `alt` (`alt=""` only for decorative images). Prerecorded media needs captions. Sound > 3s needs pause/mute controls.
 - **Operable**: Support 100% keyboard use (`Tab`, `Enter`, `Space`, `Escape`). Show a focus indicator (>= 2px, 3:1 contrast). Keep touch targets >= 24x24px (AA), with 44x44px advised. Moving content > 5s needs pause controls. Keep flashing <= 3 times/sec.
 - **Understandable**: Declare language on `<html lang="...">`. Give inputs explicit `<label for="...">`. Use Color + Icon + Text with `aria-live` or role alerts for error feedback.
 - **Semantic HTML**: Use valid semantic HTML5 elements before custom ARIA.
@@ -143,12 +143,4 @@ Load only the guide matching the component you are building or reviewing:
 
 Run static gate and contrast tests through `terminal-runner` or MCP tools:
 
-```bash
-# Static gate check against project source and artifacts
-buddhi scripts verify-a11y [project_dir] [--src subdir] [--warn-only]
-
-# Contrast verification
-buddhi scripts contrast <hex1> <hex2>
-buddhi scripts contrast --bg "#ffffff" --fg "#1c1b19" "#767676" --profile standard
-buddhi scripts contrast --css styles.css --page-bg "#ffffff"
-```
+Run your project accessibility tests and WCAG contrast checks via `terminal-runner`.

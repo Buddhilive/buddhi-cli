@@ -1,31 +1,18 @@
-# AGENTS.md
+# AGENTS.md — BuddhiAI CLI v2.0.0
 
-> Project instructions and conventions for AI coding agents.
-
-## Overview
-- **Project**: buddhi-cli
-- **Type**: CLI / Agent Harness Generator
-- **Primary Language/Runtime**: Python >= 3.10
+Local-first **Skills, Code Graph, OKF Memory, and TokenWise Harness** supporting Google Antigravity's built-in `/plan` and `/grill-me` modes.
 
 ## Commands
-- **Install**: `uv sync`
-- **Build**: `uv build`
-- **Test**: `uv run pytest`
-- **Lint & Format**: `uv run ruff check .` / `uv run ruff format --check .`
-- **Typecheck**: `uv run mypy src/ tests/`
+- Install/sync: `uv sync --extra dev`
+- Lint & format: `uv run ruff check src tests && uv run ruff format --check src tests`
+- Typecheck: `uv run mypy src`
+- Tests: `uv run pytest -m "not live_llm"`
+- Init/bootstrap repo: `buddhi init` (`--dry-run`, `--force`, `--no-graph`)
+- Health check: `buddhi doctor`
 
-- **Knowledge Base & Code Graph**: Consult `.buddhi/docs/` (OKF concept documentation) and use Buddhi MCP tools (`buddhi_search`, `buddhi_read`) before grepping raw source files.
-- **Spec-Driven Development (SDD)**: Features follow the SDD lifecycle:
-  1. `/specify` — create feature branch and refine `spec.md` (use `/explore-unknowns` and `/auto-research` for pre-spec discovery)
-  2. `/spec-plan` — synthesize technical architecture into `plan.md`
-  3. `/spec-tasks` — break down tasks by user story in `tasks.md`
-  4. `/implement` — execute tasks story by story (run `/refactor-clean` checkpoints and log unprompted calls in `choices.md`)
-  5. `/verify` — prove working behavior with real test evidence and visual verification gates (`/compare-screenshots`, `/screenshot-critique`)
-  6. `/close-spec` — archive shipped spec to `.buddhi/specs/done/<branch>/` as a durable rationale record
-- **Codebase Q&A**: Use `/ask <query>` to ask questions about architecture, components, and symbol relationships using the code graph.
-- **Lightweight Planning**: Use `/quick-plan` for quick, non-SDD changes.
-
-## Engineering Principles & Non-Negotiables
-1. **Grounded Changes**: Ground all edits in real file paths and existing codebase conventions.
-2. **Evidence-Based Verification**: Always run verification commands through `terminal-runner` and report actual exit codes and stdout/stderr output.
-3. **Clean Code & Typings**: Preserve type annotations, docstrings, and existing comments.
+## Architecture & Constraints
+- Per-project `.agents/` bootstrap installs skills (aligned with `/plan` and `/grill-me`), one minimal rule (`.agents/rules/buddhi.md`), 10 specialist agents (including TokenWise-specialized `terminal-runner`), hooks (`tokenwise_hook.py`, `graph_context.py`, `guard_destructive.py`, `autoharness_hook.py`), `mcp_config.json`, and `memory/`.
+- MCP server (`buddhi-mcp`) exposes 5 tools: `buddhi_graph`, `buddhi_search`, `buddhi_read`, `buddhi_memory`, `tokenwise_recall`. No MCP resources and no capability graph DB.
+- Per-repo code graph lives at `<repo>/.buddhi/graphs/tree-graph.db`; TokenWise store lives at `<repo>/.buddhi/tokenwise.db`.
+- Optional DuckDB invocation metrics (`[metrics]`) and Textual metrics dashboard (`[tui]`) track CLI + MCP tool usage.
+- Never ship skills named `plan` or `grill-me`; native Antigravity commands own those names.

@@ -10,7 +10,7 @@ whether the call should proceed by printing a JSON decision to stdout:
     {"decision": "deny", "reason": "<why>"}
 
 This is a mechanical backstop for the "destructive operations require
-confirmation" rule in ../rules/harness-core.md. It is deliberately simple
+confirmation" rule in ../rules/buddhi.md. It is deliberately simple
 (stdlib only, no dependencies) and meant to be hand-edited: add your own
 project's destructive patterns to DENY_RULES below as needed. Re-running
 `buddhi init` will not clobber local edits to this file.

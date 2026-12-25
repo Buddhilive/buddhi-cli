@@ -20,7 +20,7 @@ version: 1.0.0
 
 - Skills: `antislop` (this core), `antislop-ui`, `antislop-copywriting`, `antislop-human`, `antislop-layoutmobile`, `antislop-code`.
 - Direction: for UI work, resolve direction (R-37) first. If the project has no `DESIGN.md` or explicit brand direction, say so honestly. Antislop is a **filter, not a beautifier**. UI built without direction is a *"draft without direction"* (ENERGY 1 / RHYTHM 1 / MOTION 1) and not shippable. Never invent example content for `DESIGN.md`. The user is its author.
-- Helpers: `buddhi scripts contrast <fg> <bg>` checks WCAG contrast. `buddhi scripts antislop-mode [during|after|ask]` shows or saves the global usage mode.
+- Helpers: Store preference in the platform settings file below.
 - To refresh these files to the version bundled with your `buddhi` install, remove them and rerun `buddhi init` (init never overwrites files you edited).
 
 ---
@@ -39,7 +39,7 @@ This order is strict. An explicit session instruction always wins over a saved p
 
 The notice tells the user both the active mode and why the session selected it. A generic acknowledgement such as "I'll use during mode" omits the source and does not replace it. Use the notice above in English. Translate it for other chat languages while retaining both mode and source.
 
-To opt into a saved default across new sessions, the user can run `buddhi scripts antislop-mode during` (or `after`). `buddhi scripts antislop-mode ask` restores the default question for every session, and `buddhi scripts antislop-mode` shows the current setting. The file is a JSON object, for example `{"mode":"during"}`. If the user explicitly asks you to remember a mode, create or update the platform-specific file above, preserving other fields. Report success only after a real write. Do not overwrite malformed settings. A one-session answer does not authorize saving a default. If file access is unavailable, explain that persistence is unavailable and use the session choice.
+To opt into a saved default across new sessions, the user can set `mode` in the platform settings file below (`during`, `after`, or `ask`). The file is a JSON object, for example `{"mode":"during"}`. If the user explicitly asks you to remember a mode, create or update the platform-specific file above, preserving other fields. Report success only after a real write. Do not overwrite malformed settings. A one-session answer does not authorize saving a default. If file access is unavailable, explain that persistence is unavailable and use the session choice.
 
 Ask this only when no resolved mode exists, in the user's chat language. Do not start UI work until they answer:
 

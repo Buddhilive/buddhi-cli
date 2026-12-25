@@ -67,7 +67,7 @@ Report the full-frame score and, when UI dominates, a labeled world-crop score.
 
 Visual comparison is part of `buddhi-cli`:
 
-- `buddhi scripts visual-parity-diff` decodes PNGs and runs pixel diffs in pure Python (no external binary or Node dependencies). Set `REFERENCE_DIR=<png-folder>`, `CANDIDATE_DIR=<png-folder>`, and optional `OUT_DIR=<artifact-folder>`. `REPORT_ORDER=a,b,c` pins order, and `CROPS_JSON=<file>` adds labeled crops (pixels or `{ "unit": "ratio" }`).
+- visual diff inspection decodes PNGs and runs pixel diffs in pure Python (no external binary or Node dependencies). Set `REFERENCE_DIR=<png-folder>`, `CANDIDATE_DIR=<png-folder>`, and optional `OUT_DIR=<artifact-folder>`. `REPORT_ORDER=a,b,c` pins order, and `CROPS_JSON=<file>` adds labeled crops (pixels or `{ "unit": "ratio" }`).
 - Omit `REFERENCE_DIR` to run on a lone folder. The helper writes `scene-metrics.json` with single-image metrics and no diff artifacts.
 - Adapt this same artifact set instead of adding one-off scripts to the application.
 

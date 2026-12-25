@@ -39,10 +39,6 @@ coverage.xml
 temp/
 /temp/
 
-# MacOS
+# OS
 .DS_Store
-
-
-# Buddhi RTK logs & ledgers
-.buddhi/rtk/raw/
-.buddhi/rtk/runs.jsonl
+Thumbs.db
