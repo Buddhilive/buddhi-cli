@@ -1,4 +1,4 @@
-"""Typer CLI root app for BuddhiAI CLI v2.0.0 (`buddhi`)."""
+"""Typer CLI root app for BuddhiAI CLI v3.0.0 (`buddhi`)."""
 
 from __future__ import annotations
 
@@ -8,26 +8,32 @@ import time
 import typer
 
 from buddhi.cli.cmd_doctor import doctor_command
-from buddhi.cli.cmd_generate import generate_command
 from buddhi.cli.cmd_init import init_command
 from buddhi.cli.cmd_mcp import mcp_command
 from buddhi.cli.cmd_metrics import metrics_app
-from buddhi.cli.cmd_tokenwise import tokenwise_app
+from buddhi.cli.cmd_query import query_command
+from buddhi.cli.cmd_sync import sync_command
+from buddhi.cli.cmd_tour import tour_command
+from buddhi.cli.cmd_view import view_command
 
 app = typer.Typer(
     name="buddhi",
-    help="BuddhiAI CLI v2.0.0 — Local-first skills, code graph, memory, and TokenWise harness.",
+    help="BuddhiAI CLI v3.0.0 — Code graph, visual explorer, and token-saving engine.",
     no_args_is_help=True,
 )
 
 app.command("init")(init_command)
-app.command("generate")(generate_command)
+app.command("sync")(sync_command)
+app.command("query")(query_command)
+app.command("view")(view_command)
+app.command("tour")(tour_command)
+app.add_typer(metrics_app, name="metrics")
 app.command("doctor")(doctor_command)
 app.command("mcp")(mcp_command)
-app.add_typer(metrics_app, name="metrics")
-app.add_typer(tokenwise_app, name="tokenwise")
 
-_TRACKED_COMMANDS: frozenset[str] = frozenset({"init", "generate", "doctor", "mcp", "tokenwise"})
+_TRACKED_COMMANDS: frozenset[str] = frozenset(
+    {"init", "sync", "query", "view", "tour", "doctor", "mcp"}
+)
 
 
 def _extract_cli_command(argv: list[str]) -> tuple[str | None, str | None]:
@@ -43,8 +49,7 @@ def _extract_cli_command(argv: list[str]) -> tuple[str | None, str | None]:
     cmd = positional[0]
     if cmd not in _TRACKED_COMMANDS:
         return None, None
-    action = positional[1] if cmd == "tokenwise" and len(positional) > 1 else None
-    return cmd, action
+    return cmd, None
 
 
 def version_callback(value: bool) -> None:
@@ -67,7 +72,7 @@ def _root_callback(
         is_eager=True,
     ),
 ) -> None:
-    """BuddhiAI CLI v2.0.0 — Local-first skills, code graph, memory, and TokenWise harness."""
+    """BuddhiAI CLI v3.0.0 — Code graph, visual explorer, and token-saving engine."""
 
 
 def main() -> None:

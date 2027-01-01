@@ -1,29 +1,8 @@
 {
-  "buddhi-guard": {
-    "PreToolUse": [
-      {
-        "matcher": "run_command",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python hooks/guard_destructive.py",
-            "timeout": 10
-          }
-        ]
-      }
-    ]
-  },
   "buddhi-graph": {
-    "SessionStart": [
-      {
-        "type": "command",
-        "command": "python hooks/graph_context.py",
-        "timeout": 5
-      }
-    ],
     "PreToolUse": [
       {
-        "matcher": "*",
+        "matcher": "read_file",
         "hooks": [
           {
             "type": "command",
@@ -32,38 +11,17 @@
           }
         ]
       }
-    ]
-  },
-  "buddhi-tokenwise": {
-    "PreToolUse": [
-      {
-        "matcher": "run_command|invoke_subagent",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python hooks/tokenwise_hook.py",
-            "timeout": 5
-          }
-        ]
-      }
     ],
     "PostToolUse": [
       {
-        "matcher": "run_command|invoke_subagent",
+        "matcher": "grep|find|grep_search|find_by_name",
         "hooks": [
           {
             "type": "command",
-            "command": "python hooks/tokenwise_hook.py",
-            "timeout": 10
+            "command": "python hooks/graph_context.py",
+            "timeout": 5
           }
         ]
-      }
-    ],
-    "Stop": [
-      {
-        "type": "command",
-        "command": "python hooks/tokenwise_hook.py",
-        "timeout": 15
       }
     ]
   }

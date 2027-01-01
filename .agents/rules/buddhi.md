@@ -2,11 +2,12 @@
 trigger: always_on
 ---
 
-# BuddhiAI Harness
+# BuddhiAI v3.0 — Graph-First Code Navigation
 
-1. **Codebase Navigation**: Use `buddhi_graph`, `buddhi_search`, and `buddhi_read` before reading full source files or running broad grep loops. If `stale: true`, call `buddhi_graph(action="index")`.
-2. **Project Memory**: Use `buddhi_memory` to recall conventions, decisions, and feedback before planning or editing.
-3. **TokenWise Output Recall**: Command outputs may be trimmed by `tokenwise_hook.py`. When a `[tokenwise: id=...]` marker appears, call `tokenwise_recall(id="...", query="...")` (or `buddhi tokenwise recall <id>`) only if you need the omitted lines.
-4. **Verbose Commands**: Delegate verbose build, test, lint, and git commands to `terminal-runner` to keep raw logs out of the main context.
-5. **Native `/grill-me` & `/plan` Alignment**: Do not create skills named `plan` or `grill-me`. During `/grill-me`, apply `grill-interview-prompts` and `explore-unknowns`. During `/plan`, apply `plan-checklist`, `code-navigation`, and `system-design` as needed.
-6. **Skills**: Activate the matching skill in `.agents/skills/` for specialized tasks (review, verify, debug, testing, refactoring, UI/antislop, a11y, memory, TokenWise).
+1. **Architecture & Cross-File Queries**: Call `buddhi_get_context(query, max_tokens=4000)` first instead of reading multiple full files or running broad grep loops.
+2. **Impact & Dependencies**: Call `buddhi_impact_analysis(symbol, depth=2)` before editing shared functions, classes, or APIs to see callers and affected tests.
+3. **Large Files**: Call `buddhi_symbol_skeleton(file_path)` before reading files over 300 lines, then read only the needed line range.
+4. **Call Paths & Overview**: Use `buddhi_trace_path(src, dst)` to connect two symbols and `buddhi_graph_overview()` to inspect communities, god nodes, and entry points.
+5. **Exact Strings**: Reserve raw `grep` / `find` for exact literal strings, error messages, or config keys.
+6. **Keep Graph Fresh**: Run `buddhi sync` if the graph reports stale files (the `post-commit` hook also refreshes it automatically).
+7. **Accessibility**: When writing or reviewing UI code, load `.agents/skills/a11y/SKILL.md` (Standard AA by default) and only the matching component guide in `references/`.

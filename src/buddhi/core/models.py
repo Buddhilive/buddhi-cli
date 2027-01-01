@@ -1,4 +1,4 @@
-"""Core domain models for BuddhiAI CLI v2.0.0."""
+"""Core domain models for BuddhiAI CLI v3.0.0."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ class InitReport:
     updated: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)
+    backed_up: list[str] = field(default_factory=list)
     preserved: list[str] = field(default_factory=list)
     skipped_symlinks: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
@@ -28,6 +29,7 @@ class InitReport:
             "updated": list(self.updated),
             "skipped": list(self.skipped),
             "removed": list(self.removed),
+            "backed_up": list(self.backed_up),
             "preserved": list(self.preserved),
             "skipped_symlinks": list(self.skipped_symlinks),
             "warnings": list(self.warnings),

@@ -12,7 +12,6 @@ from buddhi.codegraph.search import search_code
 from buddhi.codegraph.store import CodeGraphStore
 from buddhi.core.paths import code_graph_db_path, compute_repo_id, resolve_repo_root
 from buddhi.core.tokens import estimate_tokens
-from buddhi.memory.store import MemoryStore
 from buddhi.metrics import record_event
 
 _NO_AUTO_REFRESH_ACTIONS: frozenset[str] = frozenset(

@@ -1,9 +1,8 @@
-"""FastMCP StdIO server entrypoint (`buddhi-mcp`) exposing 5 lean tools."""
+"""FastMCP StdIO server entrypoint (`buddhi-mcp`)."""
 
 from __future__ import annotations
 
 import argparse
-import re
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +12,6 @@ from mcp.types import ToolAnnotations
 from buddhi.core.paths import resolve_repo_root
 from buddhi.mcp.tools_code import (
     exec_buddhi_graph,
-    exec_buddhi_memory,
     exec_buddhi_read,
     exec_buddhi_search,
 )
@@ -34,9 +32,6 @@ def _active_root(cwd: str | None = None) -> str:
     return str(resolve_repo_root())
 
 
-# --- Core Code-Graph, Memory & TokenWise Tools (5) ---
-
-
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
 def buddhi_graph(
     action: str = "stats",
@@ -54,11 +49,7 @@ def buddhi_graph(
     project: str | None = None,
     cwd: str | None = None,
 ) -> str:
-    """Query or manage the per-repo code graph.
-
-    Actions: `stats`, `god_nodes`, `schema`, `architecture`, `traverse_bfs`,
-    `trace_call_path`, `detect_changes`, `index`, `status`, `list_projects`, `delete_project`.
-    """
+    """Query or manage the per-repo code graph."""
     return exec_buddhi_graph(
         action=action,
         top_n=top_n,
@@ -122,66 +113,8 @@ def buddhi_read(
     )
 
 
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False))
-def buddhi_memory(
-    action: str = "list",
-    query: str = "",
-    kind: str | None = None,
-    active_files: list[str] | None = None,
-    node_id: str | None = None,
-    title: str = "",
-    summary: str = "",
-    body: str = "",
-    path_globs: list[str] | None = None,
-    tags: list[str] | None = None,
-    cwd: str | None = None,
-) -> str:
-    """Search, read, list, add, or update OKF v0.2 project memory concepts."""
-    return exec_buddhi_memory(
-        action=action,
-        query=query,
-        kind=kind,
-        active_files=active_files,
-        node_id=node_id,
-        title=title,
-        summary=summary,
-        body=body,
-        path_globs=path_globs,
-        tags=tags,
-        cwd=cwd or _active_root(),
-    )
-
-
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
-def tokenwise_recall(
-    id: str,
-    query: str | None = None,
-    cwd: str | None = None,
-) -> str:
-    """Recall the full original tool output trimmed by TokenWise using its recall blob ID."""
-    from buddhi.tokenwise.store import TokenWiseStore, tokenwise_db_path
-
-    root = _active_root(cwd)
-    db_file = tokenwise_db_path(root)
-    if not db_file.is_file():
-        return f"TokenWise store not found at {db_file}."
-    blob = TokenWiseStore(db_file).get_blob(id)
-    if blob is None:
-        return f"No TokenWise blob found for id `{id}`."
-    text = str(blob["raw_text"])
-    if query:
-        try:
-            pattern = re.compile(query, re.IGNORECASE)
-            matches = [ln for ln in text.splitlines() if pattern.search(ln)]
-        except re.error:
-            low = query.lower()
-            matches = [ln for ln in text.splitlines() if low in ln.lower()]
-        return "\n".join(matches) if matches else f"(no lines matched query: {query})"
-    return text
-
-
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="BuddhiAI CLI v2.0.0 FastMCP StdIO Server")
+    parser = argparse.ArgumentParser(description="BuddhiAI CLI v3.0.0 FastMCP StdIO Server")
     parser.add_argument("--root", "-r", type=Path, default=None, help="Repository root path")
     parser.add_argument("--db-path", type=Path, default=None, help="Override tree-graph.db path")
     args = parser.parse_args(argv)

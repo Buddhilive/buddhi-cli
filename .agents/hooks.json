@@ -1,47 +1,12 @@
 {
-  "buddhi-guard": {
-    "PreToolUse": [
-      {
-        "matcher": "run_command",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "C:\\DevDojo\\Buddhi\\buddhi-cli\\.venv\\Scripts\\python.exe C:\\DevDojo\\Buddhi\\buddhi-cli\\.agents\\hooks\\guard_destructive.py",
-            "timeout": 10
-          }
-        ]
-      }
-    ]
-  },
   "buddhi-graph": {
-    "SessionStart": [
-      {
-        "type": "command",
-        "command": "C:\\DevDojo\\Buddhi\\buddhi-cli\\.venv\\Scripts\\python.exe C:\\DevDojo\\Buddhi\\buddhi-cli\\.agents\\hooks\\graph_context.py",
-        "timeout": 5
-      }
-    ],
     "PreToolUse": [
       {
-        "matcher": "*",
+        "matcher": "read_file",
         "hooks": [
           {
             "type": "command",
-            "command": "C:\\DevDojo\\Buddhi\\buddhi-cli\\.venv\\Scripts\\python.exe C:\\DevDojo\\Buddhi\\buddhi-cli\\.agents\\hooks\\graph_context.py",
-            "timeout": 5
-          }
-        ]
-      }
-    ]
-  },
-  "buddhi-tokenwise": {
-    "PreToolUse": [
-      {
-        "matcher": "run_command|invoke_subagent",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "C:\\DevDojo\\Buddhi\\buddhi-cli\\.venv\\Scripts\\python.exe C:\\DevDojo\\Buddhi\\buddhi-cli\\.agents\\hooks\\tokenwise_hook.py",
+            "command": "python hooks/graph_context.py",
             "timeout": 5
           }
         ]
@@ -49,21 +14,14 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "run_command|invoke_subagent",
+        "matcher": "grep|find|grep_search|find_by_name",
         "hooks": [
           {
             "type": "command",
-            "command": "C:\\DevDojo\\Buddhi\\buddhi-cli\\.venv\\Scripts\\python.exe C:\\DevDojo\\Buddhi\\buddhi-cli\\.agents\\hooks\\tokenwise_hook.py",
-            "timeout": 10
+            "command": "python hooks/graph_context.py",
+            "timeout": 5
           }
         ]
-      }
-    ],
-    "Stop": [
-      {
-        "type": "command",
-        "command": "C:\\DevDojo\\Buddhi\\buddhi-cli\\.venv\\Scripts\\python.exe C:\\DevDojo\\Buddhi\\buddhi-cli\\.agents\\hooks\\tokenwise_hook.py",
-        "timeout": 15
       }
     ]
   }

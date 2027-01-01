@@ -60,7 +60,7 @@ Default profile: **Standard (AA)**. Confirm the profile with the user if unspeci
 10. **Platform Awareness**: Identify target platform before loading references. Web ARIA intent maps to native accessibility APIs on iOS, Android, and Flutter.
 11. **Cognitive Load**: Multi-step flows, auth, or time limits must require zero cross-screen memory (SC 3.3.8), zero re-typing (SC 3.3.7), and consistent help location (SC 3.2.6). Never block paste on password fields.
 12. **Conflicting Access Needs**: When needs collide (such as motion vs vestibular), support `prefers-reduced-motion` or document trade-offs in `A11Y-DECISIONS.md`.
-13. **Component Reuse**: Search existing components via `buddhi_search` or project design systems before creating new ones.
+13. **Component Reuse**: Search existing components via `buddhi_get_context` or project design systems before creating new ones.
 14. **Decision Memory**: Record choices between equally conformant alternatives in `A11Y-DECISIONS.md`, indexed by pattern.
 15. **Exception Memory**: Record accepted WCAG deviations in `EXCEPTIONS.md` with owner, approver, issue link, and expiry.
 16. **Release Evidence**: Ensure `REPORT.md` exists and is newer than the last interface change before delivering to end users.
@@ -141,6 +141,4 @@ Load only the guide matching the component you are building or reviewing:
 
 ## 5. Verification Commands
 
-Run static gate and contrast tests through `terminal-runner` or MCP tools:
-
-Run your project accessibility tests and WCAG contrast checks via `terminal-runner`.
+Run your project accessibility tests, static gate checks, and WCAG contrast checks directly via your shell or MCP tools.
