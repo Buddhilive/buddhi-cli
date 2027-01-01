@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "repo": "buddhi-cli",
+  "note": "25 curated tasks grounded in buddhi-cli v3.0 source files. Gold labels are hand-curated.",
+  "tasks": [
+    {"id": "t01", "task_type": "localization", "query": "init_command", "gold_files": ["src/buddhi/cli/cmd_init.py"], "gold_symbols": ["init_command"]},
+    {"id": "t02", "task_type": "localization", "query": "_cleanup_legacy", "gold_files": ["src/buddhi/cli/cmd_init.py"], "gold_symbols": ["_cleanup_legacy", "_load_legacy_manifest", "_is_whitelisted"]},
+    {"id": "t03", "task_type": "localization", "query": "_install_git_post_commit_hook", "gold_files": ["src/buddhi/cli/cmd_init.py"], "gold_symbols": ["_install_git_post_commit_hook", "_resolve_git_dir"]},
+    {"id": "t04", "task_type": "localization", "query": "doctor_command", "gold_files": ["src/buddhi/cli/cmd_doctor.py"], "gold_symbols": ["doctor_command", "run_doctor", "_check_code_graph"]},
+    {"id": "t05", "task_type": "localization", "query": "sync_command", "gold_files": ["src/buddhi/cli/cmd_sync.py", "src/buddhi/codegraph/builder.py"], "gold_symbols": ["sync_command", "build_code_graph"]},
+    {"id": "t06", "task_type": "localization", "query": "query_command", "gold_files": ["src/buddhi/cli/cmd_query.py", "src/buddhi/codegraph/scoring/neighborhood.py"], "gold_symbols": ["query_command", "get_scored_context"]},
+    {"id": "t07", "task_type": "localization", "query": "view_command", "gold_files": ["src/buddhi/cli/cmd_view.py", "src/buddhi/codegraph/visualizer.py"], "gold_symbols": ["view_command", "generate_visual_report"]},
+    {"id": "t08", "task_type": "localization", "query": "tour_command", "gold_files": ["src/buddhi/cli/cmd_tour.py", "src/buddhi/codegraph/tour.py"], "gold_symbols": ["tour_command", "generate_tours"]},
+    {"id": "t09", "task_type": "localization", "query": "DiffusionScorer", "gold_files": ["src/buddhi/codegraph/scoring/diffusion.py"], "gold_symbols": ["DiffusionScorer", "score"]},
+    {"id": "t10", "task_type": "localization", "query": "BudgetedSlicePacker", "gold_files": ["src/buddhi/codegraph/scoring/packer.py"], "gold_symbols": ["BudgetedSlicePacker", "pack"]},
+    {"id": "t11", "task_type": "localization", "query": "LocalNeighborhoodMatrix", "gold_files": ["src/buddhi/codegraph/scoring/protocol.py"], "gold_symbols": ["LocalNeighborhoodMatrix", "NodeProbabilityMask", "SubgraphScorer"]},
+    {"id": "t12", "task_type": "localization", "query": "extract_noncode", "gold_files": ["src/buddhi/codegraph/noncode.py"], "gold_symbols": ["extract_noncode", "_extract_sql", "_extract_dockerfile", "_extract_yaml", "_extract_markdown"]},
+    {"id": "t13", "task_type": "localization", "query": "xxh3_bytes", "gold_files": ["src/buddhi/core/hashing.py"], "gold_symbols": ["xxh3_bytes", "blake2b_bytes"]},
+    {"id": "t14", "task_type": "localization", "query": "count_tokens", "gold_files": ["src/buddhi/core/tokens.py"], "gold_symbols": ["count_tokens", "estimate_tokens", "truncate_to_tokens"]},
+    {"id": "t15", "task_type": "localization", "query": "CodeGraphStore", "gold_files": ["src/buddhi/codegraph/store.py"], "gold_symbols": ["CodeGraphStore", "replace_all", "search_fts", "get_neighbors"]},
+    {"id": "t16", "task_type": "impact", "query": "record_event", "gold_files": ["src/buddhi/metrics/store.py", "src/buddhi/mcp/tools_code.py"], "gold_symbols": ["record_event", "MetricsStore"]},
+    {"id": "t17", "task_type": "impact", "query": "build_code_graph", "gold_files": ["src/buddhi/codegraph/builder.py", "src/buddhi/cli/cmd_init.py", "src/buddhi/cli/cmd_sync.py"], "gold_symbols": ["build_code_graph", "ensure_fresh_graph"]},
+    {"id": "t18", "task_type": "impact", "query": "code_graph_db_path", "gold_files": ["src/buddhi/core/paths.py"], "gold_symbols": ["code_graph_db_path", "resolve_repo_root"]},
+    {"id": "t19", "task_type": "impact", "query": "MetricsStore", "gold_files": ["src/buddhi/metrics/store.py", "src/buddhi/cli/tui_metrics.py"], "gold_symbols": ["MetricsStore", "query_overview", "flush_spool"]},
+    {"id": "t20", "task_type": "impact", "query": "compute_louvain_communities", "gold_files": ["src/buddhi/codegraph/communities.py", "src/buddhi/codegraph/builder.py"], "gold_symbols": ["compute_louvain_communities"]},
+    {"id": "t21", "task_type": "cross_file_trace", "query": "exec_buddhi_get_context", "gold_files": ["src/buddhi/mcp/tools_code.py", "src/buddhi/mcp/server.py", "src/buddhi/codegraph/scoring/neighborhood.py"], "gold_symbols": ["exec_buddhi_get_context", "buddhi_get_context", "get_scored_context"]},
+    {"id": "t22", "task_type": "cross_file_trace", "query": "exec_buddhi_impact_analysis", "gold_files": ["src/buddhi/mcp/tools_code.py", "src/buddhi/mcp/server.py"], "gold_symbols": ["exec_buddhi_impact_analysis", "buddhi_impact_analysis"]},
+    {"id": "t23", "task_type": "cross_file_trace", "query": "shortest_path_between", "gold_files": ["src/buddhi/codegraph/scoring/neighborhood.py", "src/buddhi/mcp/tools_code.py"], "gold_symbols": ["shortest_path_between", "exec_buddhi_trace_path"]},
+    {"id": "t24", "task_type": "cross_file_trace", "query": "buddhi_symbol_skeleton", "gold_files": ["src/buddhi/mcp/server.py", "src/buddhi/mcp/tools_code.py"], "gold_symbols": ["buddhi_symbol_skeleton", "exec_buddhi_symbol_skeleton"]},
+    {"id": "t25", "task_type": "cross_file_trace", "query": "graph_context", "gold_files": ["src/buddhi/assets/bootstrap/hooks/graph_context.py"], "gold_symbols": ["_handle_pre_tool_use", "_handle_post_tool_use", "_query_file_skeleton"]}
+  ]
+}
