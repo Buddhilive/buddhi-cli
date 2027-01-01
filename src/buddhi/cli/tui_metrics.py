@@ -205,14 +205,21 @@ class MetricsDashboardApp(App[None]):
 
         trend = overview.get("daily_trend") or []
         top_comms = overview.get("top_communities") or []
-        comm_line = ""
+        scorer_rows = overview.get("scorer_breakdown") or []
+        extra_sections = ""
+        if scorer_rows:
+            sb_str = " | ".join(
+                f"{s['backend']}: {s['count']} ({s['avg_ms']:.1f}ms avg)"
+                for s in scorer_rows
+            )
+            extra_sections += f"\n\n[bold]Scorer Backends[/bold]\n{sb_str}"
         if top_comms:
             comm_str = ", ".join(f"c{c['community_id']} ({c['hits']})" for c in top_comms)
-            comm_line = f"\n\n[bold]Top Queried Communities[/bold]\n{comm_str}"
+            extra_sections += f"\n\n[bold]Top Queried Communities[/bold]\n{comm_str}"
         if not trend:
             self.query_one("#trend-box", Static).update(
                 "[bold]Daily Activity[/bold]\n[dim]No metric events recorded yet.[/dim]"
-                + comm_line
+                + extra_sections
             )
         else:
             max_cnt = max(int(t["total"]) for t in trend)
@@ -223,7 +230,7 @@ class MetricsDashboardApp(App[None]):
                     f"{t['day']}  {bar}  {t['total']:>4}  "
                     f"[dim](mcp {t['mcp']}, cli {t['cli']})[/dim]"
                 )
-            self.query_one("#trend-box", Static).update("\n".join(lines) + comm_line)
+            self.query_one("#trend-box", Static).update("\n".join(lines) + extra_sections)
 
         q_table = self.query_one("#queries-table", DataTable)
         q_table.clear()

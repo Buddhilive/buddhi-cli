@@ -381,6 +381,7 @@ class MetricsStore:
             "token_reduction_pct": 0.0,
             "hook_interceptions": 0,
             "top_communities": [],
+            "scorer_breakdown": [],
             "unique_repos": 0,
             "daily_trend": [],
         }
@@ -454,6 +455,36 @@ class MetricsStore:
                 ]
             except Exception:
                 pass
+            scorer_breakdown: list[dict[str, Any]] = []
+            try:
+                sb_where = (
+                    f"{where_sql} AND scorer_backend IS NOT NULL AND scorer_backend <> ''"
+                    if where_sql
+                    else " WHERE scorer_backend IS NOT NULL AND scorer_backend <> ''"
+                )
+                sb_rows = conn.execute(
+                    f"""
+                    SELECT
+                        scorer_backend,
+                        COUNT(*) AS cnt,
+                        AVG(duration_ms) AS avg_ms
+                    FROM metric_events
+                    {sb_where}
+                    GROUP BY 1
+                    ORDER BY cnt DESC
+                    """,
+                    params,
+                ).fetchall()
+                scorer_breakdown = [
+                    {
+                        "backend": str(r[0]),
+                        "count": int(r[1] or 0),
+                        "avg_ms": float(r[2] or 0.0),
+                    }
+                    for r in sb_rows
+                ]
+            except Exception:
+                pass
             trend_rows = conn.execute(
                 f"""
                 SELECT
@@ -487,6 +518,7 @@ class MetricsStore:
                 "token_reduction_pct": reduction_pct,
                 "hook_interceptions": int(row[8] or 0),
                 "top_communities": top_comms,
+                "scorer_breakdown": scorer_breakdown,
                 "unique_repos": int(row[7] or 0),
                 "daily_trend": [
                     {

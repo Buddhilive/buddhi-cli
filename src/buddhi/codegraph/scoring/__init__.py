@@ -1,5 +1,9 @@
 """TRM-ready pluggable subgraph scoring package."""
 
+from __future__ import annotations
+
+from pathlib import Path
+
 from buddhi.codegraph.scoring.diffusion import DiffusionScorer
 from buddhi.codegraph.scoring.packer import BudgetedSlicePacker
 from buddhi.codegraph.scoring.protocol import (
@@ -9,6 +13,29 @@ from buddhi.codegraph.scoring.protocol import (
     NodeProbabilityMask,
     SubgraphScorer,
 )
+from buddhi.codegraph.scoring.trm import TRMScorer
+
+
+def get_scorer(
+    backend: str = "auto",
+    *,
+    model_path: Path | str | None = None,
+) -> SubgraphScorer:
+    """Return a configured SubgraphScorer backend.
+
+    - `"diffusion"`: deterministic Personalized PageRank scorer.
+    - `"trm"` / `"auto"`: `TRMScorer` (falls back cleanly to `DiffusionScorer` on error).
+    """
+    key = (backend or "auto").strip().lower()
+    if key == "diffusion":
+        return DiffusionScorer()
+    if key in {"auto", "trm", "trm_onnx"}:
+        trm = TRMScorer(model_path=model_path)
+        if trm.is_available():
+            return trm
+        return DiffusionScorer()
+    raise ValueError(f"Unknown scorer backend: {backend!r} (expected 'auto', 'trm', or 'diffusion')")
+
 
 __all__ = [
     "BudgetedSlicePacker",
@@ -18,4 +45,6 @@ __all__ = [
     "NODE_KIND_IDS",
     "NodeProbabilityMask",
     "SubgraphScorer",
+    "TRMScorer",
+    "get_scorer",
 ]

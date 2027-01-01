@@ -26,11 +26,18 @@ def test_doctor_uninitialized_repo_fails_and_is_read_only(
     res = runner.invoke(app, ["doctor", "--repo", str(repo), "--json"])
     assert res.exit_code == 1
     checks = _by_id(json.loads(res.output))
-    assert set(checks.keys()) == {"code_graph", "git_post_commit_hook", "a11y_skill", "mcp_config"}
+    assert set(checks.keys()) == {
+        "code_graph",
+        "git_post_commit_hook",
+        "a11y_skill",
+        "mcp_config",
+        "trm_model",
+    }
     assert checks["code_graph"]["status"] == "fail"
     assert checks["git_post_commit_hook"]["status"] == "warn"
     assert checks["a11y_skill"]["status"] == "fail"
     assert checks["mcp_config"]["status"] == "fail"
+    assert checks["trm_model"]["status"] in {"pass", "warn"}
     assert not (repo / ".agents").exists()
     assert not (repo / ".buddhi").exists()
 
@@ -53,6 +60,7 @@ def test_doctor_initialized_repo_passes_all_four_checks(
     assert checks["git_post_commit_hook"]["status"] == "pass"
     assert checks["a11y_skill"]["status"] == "pass"
     assert checks["mcp_config"]["status"] == "pass"
+    assert checks["trm_model"]["status"] in {"pass", "warn"}
 
 
 def test_doctor_flags_missing_a11y_and_invalid_mcp_config(

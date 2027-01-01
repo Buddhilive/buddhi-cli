@@ -6,41 +6,67 @@ from pathlib import Path
 from typing import Any
 
 
+def _fmt_val(data: dict[str, Any] | None, key: str, fmt: str, fallback: str = "n/a") -> str:
+    if not data:
+        return fallback
+    val = data.get(key)
+    if val is None:
+        return fallback
+    return format(val, fmt)
+
+
 def render_benchmark_md(results: dict[str, Any]) -> str:
-    """Format retrieval benchmark results as Markdown with reserved TRMScorer column."""
+    """Format retrieval benchmark results comparing Baseline, DiffusionScorer, and TRMScorer."""
     lines = [
         "# buddhi-cli v3.0 — Retrieval & Token-Reduction Benchmark",
         "",
         f"- **Dataset:** `{results['dataset']}` (`{results['task_count']}` tasks)",
-        f"- **Scorer Backend:** `{results['scorer']}`",
+        f"- **Evaluation Mode:** `{results['scorer']}`",
         "- **Baseline:** Ripgrep (or pure-Python fallback) + full-file read of top 5 matched files",
         "",
         "## Summary by Token Budget",
         "",
-        "| Budget | Metric | Baseline (grep + full read) | `buddhi-cli` (`DiffusionScorer`) | `TRMScorer` (Phase 5) |",
+        "| Budget | Metric | Baseline (grep + full read) | `buddhi-cli` (`DiffusionScorer`) | `buddhi-cli` (`TRMScorer / buddhi-trm.onnx`) |",
         "| ---: | :--- | ---: | ---: | ---: |",
     ]
     for row in results["budgets"]:
         b = row["budget"]
         base = row["baseline"]
-        bud = row["buddhi"]
+        bud = row.get("buddhi")
+        trm = row.get("trm")
+        trm_tag = ""
+        if trm and trm.get("backend") == "diffusion":
+            trm_tag = " (fallback)"
+
         lines.append(
-            f"| {b} | File Recall@5 | {base['file_recall_at_5']:.3f} | {bud['file_recall_at_5']:.3f} | n/a (Phase 5) |"
+            f"| {b} | File Recall@5 | {base['file_recall_at_5']:.3f} | "
+            f"{_fmt_val(bud, 'file_recall_at_5', '.3f')} | "
+            f"{_fmt_val(trm, 'file_recall_at_5', '.3f')}{trm_tag} |"
         )
         lines.append(
-            f"| {b} | Symbol Recall@10 | {base['symbol_recall_at_10']:.3f} | {bud['symbol_recall_at_10']:.3f} | n/a (Phase 5) |"
+            f"| {b} | Symbol Recall@10 | {base['symbol_recall_at_10']:.3f} | "
+            f"{_fmt_val(bud, 'symbol_recall_at_10', '.3f')} | "
+            f"{_fmt_val(trm, 'symbol_recall_at_10', '.3f')}{trm_tag} |"
         )
         lines.append(
-            f"| {b} | Mean Tokens Used | {base['mean_tokens']:.0f} | {bud['mean_tokens']:.0f} | n/a (Phase 5) |"
+            f"| {b} | Mean Tokens Used | {base['mean_tokens']:.0f} | "
+            f"{_fmt_val(bud, 'mean_tokens', '.0f')} | "
+            f"{_fmt_val(trm, 'mean_tokens', '.0f')}{trm_tag} |"
+        )
+        bud_red = f"**{bud['token_reduction_pct']:.1f}%**" if bud else "n/a"
+        trm_red = f"**{trm['token_reduction_pct']:.1f}%**{trm_tag}" if trm else "n/a"
+        lines.append(
+            f"| {b} | Token Reduction % | 0.0% | {bud_red} | {trm_red} |"
         )
         lines.append(
-            f"| {b} | Token Reduction % | 0.0% | **{bud['token_reduction_pct']:.1f}%** | n/a (Phase 5) |"
+            f"| {b} | p50 Latency (ms) | {base['p50_ms']:.1f} | "
+            f"{_fmt_val(bud, 'p50_ms', '.1f')} | "
+            f"{_fmt_val(trm, 'p50_ms', '.1f')}{trm_tag} |"
         )
         lines.append(
-            f"| {b} | p50 Latency (ms) | {base['p50_ms']:.1f} | {bud['p50_ms']:.1f} | n/a (Phase 5) |"
-        )
-        lines.append(
-            f"| {b} | p95 Latency (ms) | {base['p95_ms']:.1f} | {bud['p95_ms']:.1f} | n/a (Phase 5) |"
+            f"| {b} | p95 Latency (ms) | {base['p95_ms']:.1f} | "
+            f"{_fmt_val(bud, 'p95_ms', '.1f')} | "
+            f"{_fmt_val(trm, 'p95_ms', '.1f')}{trm_tag} |"
         )
 
     lines.extend(

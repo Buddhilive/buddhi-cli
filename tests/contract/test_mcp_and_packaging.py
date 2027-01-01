@@ -50,8 +50,25 @@ def test_packaging_footprint_drops_v1_extras() -> None:
     data = tomllib.loads(text)
     assert data["project"]["version"] == "3.0.0"
     core_deps = " ".join(data.get("project", {}).get("dependencies", [])).lower()
+    assert "onnxruntime" in core_deps
     assert "textual" not in core_deps
     tui_deps = " ".join(
         data.get("project", {}).get("optional-dependencies", {}).get("tui", [])
     ).lower()
     assert "textual" in tui_deps
+
+
+def test_wheel_bundles_trm_onnx_model(tmp_path: Path) -> None:
+    import zipfile
+
+    import pytest
+
+    hatchling_build = pytest.importorskip("hatchling.build")
+    repo_root = Path(__file__).resolve().parent.parent.parent
+    wheel_name = hatchling_build.build_wheel(str(tmp_path))
+    wheel_path = tmp_path / wheel_name
+    assert wheel_path.is_file()
+    with zipfile.ZipFile(wheel_path, "r") as zf:
+        names = set(zf.namelist())
+    assert "buddhi/assets/models/buddhi-trm.onnx" in names
+    assert (repo_root / "src" / "buddhi" / "assets" / "models" / "buddhi-trm.onnx").is_file()

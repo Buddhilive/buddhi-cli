@@ -1,4 +1,4 @@
-"""Retrieval benchmark comparing Baseline (grep + full read) vs buddhi-cli scorer."""
+"""Retrieval benchmark comparing Baseline, DiffusionScorer, and TRMScorer."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from typing import Any
 
 from buddhi.codegraph.builder import build_code_graph
 from buddhi.codegraph.languages import IGNORED_DIRS
-from buddhi.codegraph.scoring.diffusion import DiffusionScorer
+from buddhi.codegraph.scoring import DiffusionScorer, TRMScorer
 from buddhi.codegraph.scoring.neighborhood import get_scored_context
 from buddhi.codegraph.store import CodeGraphStore
 from buddhi.core.paths import code_graph_db_path
@@ -114,10 +114,66 @@ def _file_recall(gold_files: list[str], returned_files: list[str]) -> float:
     return sum(1 for f in gold_files if f in ret_set) / len(gold_files)
 
 
-def _get_scorer(name: str) -> DiffusionScorer:
-    if name == "diffusion":
-        return DiffusionScorer()
-    raise ValueError(f"Unknown scorer backend: {name!r} (only 'diffusion' available before Phase 5)")
+def _eval_scorer(
+    store: CodeGraphStore,
+    repo_root: Path,
+    tasks: list[dict[str, Any]],
+    baselines: dict[str, dict[str, Any]],
+    *,
+    budget: int,
+    scorer: Any,
+) -> dict[str, Any]:
+    g_frec: list[float] = []
+    g_srec: list[float] = []
+    g_tok: list[int] = []
+    g_lat: list[float] = []
+    b_tok: list[int] = []
+    observed_backends: set[str] = set()
+
+    for task in tasks:
+        gold_files = list(task.get("gold_files") or [])
+        gold_syms = list(task.get("gold_symbols") or [])
+        b_tok.append(int(baselines[task["id"]]["tokens"]))
+
+        res = get_scored_context(
+            store,
+            task["query"],
+            repo_root=repo_root,
+            max_tokens=budget,
+            steps=6,
+            scorer=scorer,
+        )
+        observed_backends.add(str(res.get("backend") or ""))
+
+        sel_nodes = list(res.get("selected_nodes") or [])
+        ordered_files: list[str] = []
+        for nid in sel_nodes:
+            if ":" in nid:
+                parts = nid.split(":")
+                if len(parts) >= 2 and "/" in parts[1]:
+                    fp = parts[1]
+                    if fp not in ordered_files:
+                        ordered_files.append(fp)
+        if not ordered_files:
+            ordered_files = list(res.get("matched_files") or [])
+
+        g_frec.append(_file_recall(gold_files, ordered_files))
+        g_srec.append(_symbol_hits(gold_syms, sel_nodes[:10], str(res.get("context") or "")))
+        g_tok.append(int(res.get("tokens_returned") or 0))
+        g_lat.append(float(res.get("latency_ms") or 0.0))
+
+    mean_b_tok = statistics.fmean(b_tok) if b_tok else 0.0
+    mean_g_tok = statistics.fmean(g_tok) if g_tok else 0.0
+    red_pct = ((mean_b_tok - mean_g_tok) / mean_b_tok * 100.0) if mean_b_tok > 0 else 0.0
+    return {
+        "backend": ",".join(sorted(b for b in observed_backends if b)) or "unknown",
+        "file_recall_at_5": statistics.fmean(g_frec) if g_frec else 0.0,
+        "symbol_recall_at_10": statistics.fmean(g_srec) if g_srec else 0.0,
+        "mean_tokens": mean_g_tok,
+        "token_reduction_pct": red_pct,
+        "p50_ms": _percentile(g_lat, 50),
+        "p95_ms": _percentile(g_lat, 95),
+    }
 
 
 def run_benchmark(
@@ -125,7 +181,7 @@ def run_benchmark(
     dataset_path: Path,
     *,
     budgets: tuple[int, ...] = (2000, 4000, 8000),
-    scorer_name: str = "diffusion",
+    scorer_name: str = "all",
 ) -> dict[str, Any]:
     data = json.loads(dataset_path.read_text(encoding="utf-8"))
     tasks = list(data.get("tasks") or [])
@@ -134,9 +190,14 @@ def run_benchmark(
     if not db_path.is_file():
         build_code_graph(repo_root, db_path=db_path, register=False, include_git_history=False)
     store = CodeGraphStore(db_path)
-    scorer = _get_scorer(scorer_name)
 
-    # Pre-compute baseline once per task
+    mode = (scorer_name or "all").strip().lower()
+    if mode not in {"all", "diffusion", "trm"}:
+        raise ValueError(f"Unknown scorer mode: {scorer_name!r} (expected 'all', 'diffusion', or 'trm')")
+
+    diffusion_scorer = DiffusionScorer() if mode in {"all", "diffusion"} else None
+    trm_scorer = TRMScorer() if mode in {"all", "trm"} else None
+
     baselines: dict[str, dict[str, Any]] = {}
     for task in tasks:
         baselines[task["id"]] = _baseline_grep_read(repo_root, task["query"], top_k=5)
@@ -147,77 +208,41 @@ def run_benchmark(
         b_srec: list[float] = []
         b_tok: list[int] = []
         b_lat: list[float] = []
-
-        g_frec: list[float] = []
-        g_srec: list[float] = []
-        g_tok: list[int] = []
-        g_lat: list[float] = []
-
         for task in tasks:
             gold_files = list(task.get("gold_files") or [])
             gold_syms = list(task.get("gold_symbols") or [])
-
             base = baselines[task["id"]]
             b_frec.append(_file_recall(gold_files, base["files"]))
             b_srec.append(_symbol_hits(gold_syms, [], base["text"]))
             b_tok.append(int(base["tokens"]))
             b_lat.append(float(base["latency_ms"]))
 
-            res = get_scored_context(
-                store,
-                task["query"],
-                repo_root=repo_root,
-                max_tokens=budget,
-                steps=6,
-                scorer=scorer,
+        row: dict[str, Any] = {
+            "budget": budget,
+            "baseline": {
+                "file_recall_at_5": statistics.fmean(b_frec) if b_frec else 0.0,
+                "symbol_recall_at_10": statistics.fmean(b_srec) if b_srec else 0.0,
+                "mean_tokens": statistics.fmean(b_tok) if b_tok else 0.0,
+                "p50_ms": _percentile(b_lat, 50),
+                "p95_ms": _percentile(b_lat, 95),
+            },
+            "buddhi": None,
+            "trm": None,
+        }
+        if diffusion_scorer is not None:
+            row["buddhi"] = _eval_scorer(
+                store, repo_root, tasks, baselines, budget=budget, scorer=diffusion_scorer
             )
-            # Deduplicate file ranking order from selected nodes
-            sel_nodes = list(res.get("selected_nodes") or [])
-            ordered_files: list[str] = []
-            for nid in sel_nodes:
-                if ":" in nid:
-                    parts = nid.split(":")
-                    if len(parts) >= 2 and "/" in parts[1]:
-                        fp = parts[1]
-                        if fp not in ordered_files:
-                            ordered_files.append(fp)
-            if not ordered_files:
-                ordered_files = list(res.get("matched_files") or [])
-
-            g_frec.append(_file_recall(gold_files, ordered_files))
-            g_srec.append(_symbol_hits(gold_syms, sel_nodes[:10], str(res.get("context") or "")))
-            g_tok.append(int(res.get("tokens_returned") or 0))
-            g_lat.append(float(res.get("latency_ms") or 0.0))
-
-        mean_b_tok = statistics.fmean(b_tok) if b_tok else 0.0
-        mean_g_tok = statistics.fmean(g_tok) if g_tok else 0.0
-        red_pct = ((mean_b_tok - mean_g_tok) / mean_b_tok * 100.0) if mean_b_tok > 0 else 0.0
-
-        budget_rows.append(
-            {
-                "budget": budget,
-                "baseline": {
-                    "file_recall_at_5": statistics.fmean(b_frec) if b_frec else 0.0,
-                    "symbol_recall_at_10": statistics.fmean(b_srec) if b_srec else 0.0,
-                    "mean_tokens": mean_b_tok,
-                    "p50_ms": _percentile(b_lat, 50),
-                    "p95_ms": _percentile(b_lat, 95),
-                },
-                "buddhi": {
-                    "file_recall_at_5": statistics.fmean(g_frec) if g_frec else 0.0,
-                    "symbol_recall_at_10": statistics.fmean(g_srec) if g_srec else 0.0,
-                    "mean_tokens": mean_g_tok,
-                    "token_reduction_pct": red_pct,
-                    "p50_ms": _percentile(g_lat, 50),
-                    "p95_ms": _percentile(g_lat, 95),
-                },
-            }
-        )
+        if trm_scorer is not None:
+            row["trm"] = _eval_scorer(
+                store, repo_root, tasks, baselines, budget=budget, scorer=trm_scorer
+            )
+        budget_rows.append(row)
 
     return {
         "dataset": str(dataset_path.name),
         "task_count": len(tasks),
-        "scorer": scorer_name,
+        "scorer": mode,
         "budgets": budget_rows,
     }
 
@@ -231,7 +256,12 @@ def main(argv: list[str] | None = None) -> None:
         default=Path(__file__).resolve().parent / "dataset.json",
         help="Path to evals/dataset.json.",
     )
-    parser.add_argument("--scorer", default="diffusion", help="Scorer backend name.")
+    parser.add_argument(
+        "--scorer",
+        default="all",
+        choices=("all", "diffusion", "trm"),
+        help="Scorer mode to evaluate.",
+    )
     parser.add_argument(
         "--output",
         type=Path,

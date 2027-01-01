@@ -39,13 +39,15 @@ def buddhi_get_context(
     query: str,
     max_tokens: int = 4000,
     steps: int = 6,
+    scorer: str = "auto",
     cwd: str | None = None,
 ) -> str:
-    """Return a 3-tier token-budgeted context slice using SubgraphScorer diffusion."""
+    """Return a 3-tier token-budgeted context slice using SubgraphScorer (auto|trm|diffusion)."""
     return exec_buddhi_get_context(
         query=query,
         max_tokens=max_tokens,
         steps=steps,
+        scorer=scorer,
         cwd=cwd or _active_root(),
         db_path=_STATE["db_path"],
     )

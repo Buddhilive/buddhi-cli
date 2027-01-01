@@ -10,6 +10,7 @@ from typing import Any
 
 from buddhi.codegraph.analyze import run_graph_action
 from buddhi.codegraph.builder import ensure_fresh_graph
+from buddhi.codegraph.scoring import get_scorer
 from buddhi.codegraph.scoring.neighborhood import get_scored_context, shortest_path_between
 from buddhi.codegraph.search import search_code
 from buddhi.codegraph.store import CodeGraphStore
@@ -50,6 +51,7 @@ def exec_buddhi_get_context(
     query: str,
     max_tokens: int = 4000,
     steps: int = 6,
+    scorer: str = "auto",
     cwd: str | None = None,
     db_path: Path | None = None,
 ) -> str:
@@ -61,12 +63,14 @@ def exec_buddhi_get_context(
         ensure_fresh_graph(repo_root, db_path=target_db)
 
     store = CodeGraphStore(target_db)
+    active_scorer = get_scorer(scorer)
     res = get_scored_context(
         store,
         query,
         repo_root=repo_root,
         max_tokens=max_tokens,
         steps=steps,
+        scorer=active_scorer,
     )
     elapsed_ms = (time.perf_counter_ns() - t0) / 1_000_000.0
     record_event(

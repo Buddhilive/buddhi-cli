@@ -7,7 +7,7 @@ from collections import deque
 from pathlib import Path
 from typing import Any
 
-from buddhi.codegraph.scoring.diffusion import DiffusionScorer
+from buddhi.codegraph.scoring import get_scorer
 from buddhi.codegraph.scoring.packer import BudgetedSlicePacker
 from buddhi.codegraph.scoring.protocol import (
     EDGE_KIND_WEIGHTS,
@@ -168,7 +168,7 @@ def get_scored_context(
 ) -> dict[str, Any]:
     """Run lexical anchor expansion -> SubgraphScorer -> BudgetedSlicePacker."""
     t0 = time.perf_counter_ns()
-    active_scorer = scorer if scorer is not None else DiffusionScorer()
+    active_scorer = scorer if scorer is not None else get_scorer("auto")
     subgraph, anchor_vec, anchor_ids = build_local_neighborhood(
         store, query, max_nodes=max_nodes
     )

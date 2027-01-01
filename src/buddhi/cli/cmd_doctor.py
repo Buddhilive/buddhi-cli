@@ -188,6 +188,58 @@ def _check_mcp_config(repo_root: Path) -> CheckResult:
         )
 
 
+def _check_trm_model() -> CheckResult:
+    import importlib.resources as importlib_resources
+
+    from buddhi.codegraph.scoring.trm import resolve_bundled_model_traversable
+
+    try:
+        trav = resolve_bundled_model_traversable()
+        model_bytes = trav.read_bytes()
+    except Exception as exc:
+        return CheckResult(
+            id="trm_model",
+            label="TRM ONNX model (buddhi-trm.onnx)",
+            status="fail",
+            detail=f"Bundled model missing or unreadable: {exc}",
+            fix="Reinstall buddhi-ai or restore src/buddhi/assets/models/buddhi-trm.onnx",
+        )
+
+    size_kb = len(model_bytes) / 1024.0
+    try:
+        import onnxruntime as ort  # type: ignore[import-not-found]
+    except ImportError:
+        return CheckResult(
+            id="trm_model",
+            label="TRM ONNX model (buddhi-trm.onnx)",
+            status="warn",
+            detail=f"Model present ({size_kb:.1f} KB), but onnxruntime is not installed (using DiffusionScorer fallback)",
+            fix="Install onnxruntime: pip install 'onnxruntime>=1.18.0'",
+        )
+
+    try:
+        with importlib_resources.as_file(trav) as resolved_path:
+            session = ort.InferenceSession(
+                str(resolved_path), providers=["CPUExecutionProvider"]
+            )
+        ins = ", ".join(i.name for i in session.get_inputs())
+        outs = ", ".join(o.name for o in session.get_outputs())
+        return CheckResult(
+            id="trm_model",
+            label="TRM ONNX model (buddhi-trm.onnx)",
+            status="pass",
+            detail=f"Loaded OK ({size_kb:.1f} KB | inputs: {ins} -> outputs: {outs})",
+        )
+    except Exception as exc:
+        return CheckResult(
+            id="trm_model",
+            label="TRM ONNX model (buddhi-trm.onnx)",
+            status="fail",
+            detail=f"Failed to load in onnxruntime: {exc}",
+            fix="Verify buddhi-trm.onnx integrity and onnxruntime version.",
+        )
+
+
 def run_doctor(repo_root: Path) -> list[CheckResult]:
     """Run all read-only v3.0 diagnostic checks for the given repository."""
     return [
@@ -195,6 +247,7 @@ def run_doctor(repo_root: Path) -> list[CheckResult]:
         _check_post_commit_hook(repo_root),
         _check_a11y_skill(repo_root),
         _check_mcp_config(repo_root),
+        _check_trm_model(),
     ]
 
 
