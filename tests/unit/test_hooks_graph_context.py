@@ -1,4 +1,4 @@
-"""Tests for hardened Antigravity hooks.json and graph_context.py metrics spooling."""
+"""Tests for v3.0 Antigravity graph_context.py hook (PreToolUse, PostToolUse, streak, spool)."""
 
 from __future__ import annotations
 
@@ -10,11 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from buddhi.cli.cmd_doctor import _extract_hook_scripts
 from buddhi.cli.cmd_init import _harden_hooks_config
 from buddhi.codegraph.builder import build_code_graph
 from buddhi.core.paths import code_graph_db_path, compute_repo_id
-from buddhi.metrics import MetricEvent, MetricsStore, is_duckdb_available
+from buddhi.metrics import MetricsStore, is_duckdb_available
 
 HOOK_SCRIPT = (
     Path(__file__).resolve().parent.parent.parent
@@ -34,6 +33,9 @@ def _create_repo(root: Path) -> Path:
         "def helper() -> int:\n    return 1\n\ndef entry() -> int:\n    return helper()\n",
         encoding="utf-8",
     )
+    # Create a >300 line file for skeleton soft-redirect test
+    big_lines = ["def big_fn(x: int) -> int:", "    return x + 1", ""] * 120
+    (root / "src" / "big.py").write_text("\n".join(big_lines), encoding="utf-8")
     build_code_graph(
         root,
         db_path=code_graph_db_path(root),
@@ -43,24 +45,28 @@ def _create_repo(root: Path) -> Path:
     return root
 
 
-def test_harden_hooks_config_rewrites_to_absolute_and_doctor_verifies(tmp_path: Path) -> None:
+def _install_hook(repo: Path) -> Path:
+    installed_hook = repo / ".agents" / "hooks" / "graph_context.py"
+    installed_hook.parent.mkdir(parents=True, exist_ok=True)
+    installed_hook.write_text(HOOK_SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
+    return installed_hook
+
+
+def test_harden_hooks_config_rewrites_to_absolute(tmp_path: Path) -> None:
     agents_dir = tmp_path / ".agents"
     hooks_dir = agents_dir / "hooks"
     hooks_dir.mkdir(parents=True)
     (hooks_dir / "graph_context.py").write_text("# stub\n", encoding="utf-8")
-    (hooks_dir / "guard_destructive.py").write_text("# stub\n", encoding="utf-8")
-
     hooks_json = agents_dir / "hooks.json"
     hooks_json.write_text(
         json.dumps(
             {
-                "hooks": {
+                "buddhi-graph": {
                     "PreToolUse": [
                         {
-                            "matcher": "*",
+                            "matcher": "read_file",
                             "hooks": [
-                                {"type": "command", "command": "python hooks/graph_context.py"},
-                                {"type": "command", "command": "python hooks/guard_destructive.py"},
+                                {"type": "command", "command": "python hooks/graph_context.py"}
                             ],
                         }
                     ]
@@ -69,17 +75,10 @@ def test_harden_hooks_config_rewrites_to_absolute_and_doctor_verifies(tmp_path: 
         ),
         encoding="utf-8",
     )
-
     _harden_hooks_config(agents_dir)
     data = json.loads(hooks_json.read_text(encoding="utf-8"))
-    cmds = [h["command"] for h in data["hooks"]["PreToolUse"][0]["hooks"]]
-    assert len(cmds) == 2
-    for cmd in cmds:
-        assert str(hooks_dir.resolve()) in cmd
-
-    scripts = _extract_hook_scripts(data)
-    assert len(scripts) == 2
-    assert all(Path(s).is_absolute() and Path(s).is_file() for s in scripts)
+    cmd = data["buddhi-graph"]["PreToolUse"][0]["hooks"][0]["command"]
+    assert str(hooks_dir.resolve()) in cmd
 
 
 def test_graph_context_pre_tool_use_logs_to_spool_and_duckdb(tmp_path: Path) -> None:
@@ -88,10 +87,7 @@ def test_graph_context_pre_tool_use_logs_to_spool_and_duckdb(tmp_path: Path) -> 
 
     repo = _create_repo(tmp_path / "repo")
     buddhi_home = tmp_path / "buddhi_home"
-    # Install copy under <repo>/.agents/hooks/graph_context.py so repo discovery works from any cwd
-    installed_hook = repo / ".agents" / "hooks" / "graph_context.py"
-    installed_hook.parent.mkdir(parents=True, exist_ok=True)
-    installed_hook.write_text(HOOK_SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
+    installed_hook = _install_hook(repo)
 
     payload = {
         "hook_event_name": "PreToolUse",
@@ -105,7 +101,7 @@ def test_graph_context_pre_tool_use_logs_to_spool_and_duckdb(tmp_path: Path) -> 
         input=json.dumps(payload),
         text=True,
         capture_output=True,
-        cwd=str(tmp_path),  # intentionally NOT repo root
+        cwd=str(tmp_path),
         env=env,
         check=True,
     )
@@ -116,64 +112,54 @@ def test_graph_context_pre_tool_use_logs_to_spool_and_duckdb(tmp_path: Path) -> 
 
     spool = buddhi_home / "metrics-spool.jsonl"
     assert spool.is_file()
-    lines = [ln for ln in spool.read_text(encoding="utf-8").splitlines() if ln.strip()]
-    assert len(lines) == 1
-    ev_dict = json.loads(lines[0])
-    assert ev_dict["source"] == "hook"
-    assert ev_dict["tool_or_cmd"] == "graph_context"
-    assert ev_dict["action"] == "pre_tool_use"
-    assert ev_dict["repo_id"] == compute_repo_id(repo)
-    assert ev_dict["result_count"] >= 2
-    assert ev_dict["est_tokens"] > 0
-
-    # Verify MetricsStore flushes the spool into DuckDB on next write
     store = MetricsStore(buddhi_home / "metrics.duckdb", spool_path=spool)
-    store.record(
-        MetricEvent(source="mcp", tool_or_cmd="buddhi_graph", session_id="s1", repo_id="other")
-    )
-    tools = {
-        (row["source"], row["tool_or_cmd"], row["action"]): row
-        for row in store.query_tools_cli(days=None)
+    assert store.flush_spool() == 1
+    ov = store.query_overview(repo_id=compute_repo_id(repo))
+    assert ov["hook_interceptions"] == 1
+
+
+def test_graph_context_large_file_skeleton_and_post_grep(tmp_path: Path) -> None:
+    repo = _create_repo(tmp_path / "repo_big")
+    installed_hook = _install_hook(repo)
+    env = {**os.environ, "BUDDHI_METRICS": "0"}
+
+    # 1. PreToolUse on >300 line file without range -> skeleton & soft-redirect
+    p1 = {
+        "hook_event_name": "PreToolUse",
+        "tool_name": "read_file",
+        "session_id": "sess-streak-test",
+        "tool_input": {"Path": str(repo / "src" / "big.py")},
     }
-    assert ("hook", "graph_context", "pre_tool_use") in tools
-    assert tools[("hook", "graph_context", "pre_tool_use")]["total_tokens"] > 0
-
-
-def test_graph_context_session_start_logs_staleness(tmp_path: Path) -> None:
-    repo = _create_repo(tmp_path / "repo")
-    (repo / ".git").mkdir()
-    (repo / ".git" / "HEAD").write_text("deadbeef" * 5 + "\n", encoding="utf-8")
-    # Write a fake built_at_commit in meta so staleness triggers
-    import sqlite3
-
-    with sqlite3.connect(code_graph_db_path(repo)) as conn:
-        conn.execute(
-            "INSERT OR REPLACE INTO meta (key, value) VALUES ('built_at_commit', ?)",
-            ("cafebabe" * 5,),
-        )
-        conn.commit()
-
-    buddhi_home = tmp_path / "buddhi_home"
-    installed_hook = repo / ".agents" / "hooks" / "graph_context.py"
-    installed_hook.parent.mkdir(parents=True, exist_ok=True)
-    installed_hook.write_text(HOOK_SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
-
-    payload = {"hook_event_name": "SessionStart", "session_id": "sess-start-1"}
-    env = {**os.environ, "BUDDHI_HOME": str(buddhi_home), "BUDDHI_METRICS": "1"}
-    proc = subprocess.run(
+    r1 = subprocess.run(
         [sys.executable, str(installed_hook)],
-        input=json.dumps(payload),
+        input=json.dumps(p1),
         text=True,
         capture_output=True,
-        cwd=str(tmp_path),
+        cwd=str(repo),
         env=env,
         check=True,
     )
-    out = json.loads(proc.stdout)
-    assert "built at commit cafebabe" in out["additionalContext"]
+    o1 = json.loads(r1.stdout)
+    assert "Skeleton:" in o1["additionalContext"]
+    assert "buddhi_get_context" in o1["additionalContext"]
 
-    spool = buddhi_home / "metrics-spool.jsonl"
-    ev_dict = json.loads(spool.read_text(encoding="utf-8").strip())
-    assert ev_dict["action"] == "session_start"
-    assert ev_dict["result_count"] == 1
-    assert ev_dict["est_tokens"] > 0
+    # 2. Second consecutive call (PostToolUse on grep) -> compact block + streak reminder
+    p2 = {
+        "hook_event_name": "PostToolUse",
+        "tool_name": "grep",
+        "session_id": "sess-streak-test",
+        "tool_output": "src/app.py:1: def helper() -> int:",
+    }
+    r2 = subprocess.run(
+        [sys.executable, str(installed_hook)],
+        input=json.dumps(p2),
+        text=True,
+        capture_output=True,
+        cwd=str(repo),
+        env=env,
+        check=True,
+    )
+    o2 = json.loads(r2.stdout)
+    assert "[Buddhi Graph Context]" in o2["additionalContext"]
+    assert "src/app.py" in o2["additionalContext"]
+    assert "Tip:" in o2["additionalContext"]

@@ -16,7 +16,8 @@ from buddhi.codegraph.models import (
     RawImport,
     RawReference,
 )
-from buddhi.core.hashing import blake2b_bytes
+from buddhi.codegraph.noncode import extract_noncode
+from buddhi.core.hashing import xxh3_bytes
 
 # Thread-safe cache for tree-sitter-language-pack availability (fail-fast offline)
 _TS_LOCK = threading.Lock()
@@ -181,7 +182,7 @@ def extract_file(file_path: Path, rel_path: str, language: str) -> FileExtract:
     except OSError:
         return FileExtract(file_path=rel_path, language=language)
 
-    digest = blake2b_bytes(raw_bytes)
+    digest = xxh3_bytes(raw_bytes)
     hash_rec = FileHashRecord(
         file_path=rel_path,
         content_hash=digest,
@@ -210,6 +211,9 @@ def extract_file(file_path: Path, rel_path: str, language: str) -> FileExtract:
         ],
         hash_record=hash_rec,
     )
+
+    if extract_noncode(source, file_id, rel_path, language, lines, result):
+        return result
 
     if language == "python":
         try:

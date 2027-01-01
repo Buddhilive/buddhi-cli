@@ -33,13 +33,26 @@ CREATE TABLE IF NOT EXISTS metric_events (
     duration_ms DOUBLE NOT NULL DEFAULT 0.0,
     status VARCHAR NOT NULL DEFAULT 'ok',
     error_code VARCHAR,
-    metadata_json VARCHAR NOT NULL DEFAULT '{}'
+    metadata_json VARCHAR NOT NULL DEFAULT '{}',
+    scorer_backend VARCHAR,
+    tokens_returned INTEGER NOT NULL DEFAULT 0,
+    baseline_raw_tokens INTEGER NOT NULL DEFAULT 0,
+    tokens_saved INTEGER NOT NULL DEFAULT 0,
+    hook_type VARCHAR
 );
 
 CREATE INDEX IF NOT EXISTS idx_metric_events_ts ON metric_events (ts);
 CREATE INDEX IF NOT EXISTS idx_metric_events_repo ON metric_events (repo_id);
 CREATE INDEX IF NOT EXISTS idx_metric_events_source_tool ON metric_events (source, tool_or_cmd);
 """
+
+_MIGRATION_SQL = (
+    "ALTER TABLE metric_events ADD COLUMN IF NOT EXISTS scorer_backend VARCHAR",
+    "ALTER TABLE metric_events ADD COLUMN IF NOT EXISTS tokens_returned INTEGER DEFAULT 0",
+    "ALTER TABLE metric_events ADD COLUMN IF NOT EXISTS baseline_raw_tokens INTEGER DEFAULT 0",
+    "ALTER TABLE metric_events ADD COLUMN IF NOT EXISTS tokens_saved INTEGER DEFAULT 0",
+    "ALTER TABLE metric_events ADD COLUMN IF NOT EXISTS hook_type VARCHAR",
+)
 
 
 def get_process_session_id() -> str:
@@ -99,7 +112,13 @@ class MetricsStore:
             try:
                 conn = duckdb.connect(str(self.db_path), read_only=read_only)
                 if not read_only:
-                    conn.execute(_SCHEMA_SQL)
+                    try:
+                        conn.execute(_SCHEMA_SQL)
+                        for stmt in _MIGRATION_SQL:
+                            conn.execute(stmt)
+                    except Exception:
+                        conn.close()
+                        raise
                 return conn
             except Exception as exc:
                 last_exc = exc
@@ -170,6 +189,11 @@ class MetricsStore:
                 ev.status,
                 ev.error_code,
                 ev.metadata_json,
+                ev.scorer_backend,
+                ev.tokens_returned,
+                ev.baseline_raw_tokens,
+                ev.tokens_saved,
+                ev.hook_type,
             )
             for ev in events
         ]
@@ -180,8 +204,9 @@ class MetricsStore:
                 INSERT INTO metric_events (
                     event_id, ts, session_id, repo_id, source, tool_or_cmd, action,
                     query_text, result_count, est_tokens, duration_ms, status,
-                    error_code, metadata_json
-                ) VALUES (?, CAST(? AS TIMESTAMPTZ), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    error_code, metadata_json, scorer_backend, tokens_returned,
+                    baseline_raw_tokens, tokens_saved, hook_type
+                ) VALUES (?, CAST(? AS TIMESTAMPTZ), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (event_id) DO NOTHING
                 """,
                 event_rows,
@@ -351,6 +376,11 @@ class MetricsStore:
             "avg_duration_ms": 0.0,
             "p95_duration_ms": 0.0,
             "total_tokens": 0,
+            "total_tokens_saved": 0,
+            "total_baseline_tokens": 0,
+            "token_reduction_pct": 0.0,
+            "hook_interceptions": 0,
+            "top_communities": [],
             "unique_repos": 0,
             "daily_trend": [],
         }
@@ -369,12 +399,61 @@ class MetricsStore:
                     AVG(duration_ms),
                     QUANTILE_CONT(duration_ms, 0.95),
                     SUM(est_tokens),
-                    COUNT(DISTINCT NULLIF(repo_id, ''))
+                    COUNT(DISTINCT NULLIF(repo_id, '')),
+                    SUM(CASE WHEN source = 'hook' THEN 1 ELSE 0 END)
                 FROM metric_events
                 {where_sql}
                 """,
                 params,
             ).fetchone()
+            # Safely query v3 token-saving columns (fallback if legacy table lacks them)
+            saved_total = 0
+            baseline_total = 0
+            top_comms: list[dict[str, Any]] = []
+            try:
+                srow = conn.execute(
+                    f"""
+                    SELECT
+                        COALESCE(SUM(tokens_saved), 0),
+                        COALESCE(SUM(baseline_raw_tokens), 0)
+                    FROM metric_events
+                    {where_sql}
+                    """,
+                    params,
+                ).fetchone()
+                if srow:
+                    saved_total = int(srow[0] or 0)
+                    baseline_total = int(srow[1] or 0)
+            except Exception:
+                pass
+            try:
+                meta_rows = conn.execute(
+                    f"""
+                    SELECT metadata_json
+                    FROM metric_events
+                    {where_sql}
+                    ORDER BY ts DESC
+                    LIMIT 500
+                    """,
+                    params,
+                ).fetchall()
+                comm_counts: dict[str, int] = {}
+                for (mjson,) in meta_rows:
+                    if not mjson or mjson == "{}":
+                        continue
+                    try:
+                        md = json.loads(str(mjson))
+                    except (ValueError, TypeError):
+                        continue
+                    for cid in (md.get("community_ids") or []):
+                        key = str(cid)
+                        comm_counts[key] = comm_counts.get(key, 0) + 1
+                top_comms = [
+                    {"community_id": k, "hits": v}
+                    for k, v in sorted(comm_counts.items(), key=lambda kv: kv[1], reverse=True)[:5]
+                ]
+            except Exception:
+                pass
             trend_rows = conn.execute(
                 f"""
                 SELECT
@@ -392,6 +471,9 @@ class MetricsStore:
             ).fetchall()
             if not row:
                 return empty
+            reduction_pct = (
+                round((saved_total / baseline_total) * 100.0, 1) if baseline_total > 0 else 0.0
+            )
             return {
                 "total_events": int(row[0] or 0),
                 "mcp_events": int(row[1] or 0),
@@ -400,6 +482,11 @@ class MetricsStore:
                 "avg_duration_ms": float(row[4] or 0.0),
                 "p95_duration_ms": float(row[5] or 0.0),
                 "total_tokens": int(row[6] or 0),
+                "total_tokens_saved": saved_total,
+                "total_baseline_tokens": baseline_total,
+                "token_reduction_pct": reduction_pct,
+                "hook_interceptions": int(row[8] or 0),
+                "top_communities": top_comms,
                 "unique_repos": int(row[7] or 0),
                 "daily_trend": [
                     {
@@ -649,6 +736,11 @@ def record_event(
     status: str = "ok",
     error_code: str | None = None,
     metadata: dict[str, Any] | None = None,
+    scorer_backend: str | None = None,
+    tokens_returned: int = 0,
+    baseline_raw_tokens: int = 0,
+    tokens_saved: int = 0,
+    hook_type: str | None = None,
     metrics_db: Path | None = None,
 ) -> str:
     """Fail-open helper to record a metric event if DuckDB and metrics are enabled."""
@@ -657,6 +749,8 @@ def record_event(
         if not cfg.metrics_enabled or not is_duckdb_available():
             return "disabled"
         sid = session_id or (get_process_session_id() if source == "mcp" else new_invocation_id())
+        tok_ret = tokens_returned or est_tokens
+        saved = tokens_saved or max(0, baseline_raw_tokens - tok_ret)
         ev = MetricEvent(
             source=source,
             tool_or_cmd=tool_or_cmd,
@@ -665,11 +759,16 @@ def record_event(
             action=action,
             query_text=query_text,
             result_count=result_count,
-            est_tokens=est_tokens,
+            est_tokens=est_tokens or tok_ret,
             duration_ms=duration_ms,
             status=status,
             error_code=error_code,
             metadata=metadata or {},
+            scorer_backend=scorer_backend,
+            tokens_returned=tok_ret,
+            baseline_raw_tokens=baseline_raw_tokens,
+            tokens_saved=saved,
+            hook_type=hook_type,
         )
         store = MetricsStore(
             cfg.metrics_db,

@@ -37,7 +37,7 @@ class MetricsDashboardApp(App[None]):
     """Interactive tabbed Textual dashboard for Buddhi invocation metrics."""
 
     TITLE = "Buddhi Metrics"
-    SUB_TITLE = "CLI, code graph, memory & TokenWise analytics (DuckDB)"
+    SUB_TITLE = "Code-graph token savings, latency & hook interceptions (DuckDB)"
 
     BINDINGS = [
         Binding("r", "refresh", "Refresh"),
@@ -197,14 +197,22 @@ class MetricsDashboardApp(App[None]):
             f"[dim]p95 {overview['p95_duration_ms']:.1f}[/dim]"
         )
         self.query_one("#kpi-tokens", Static).update(
-            f"[dim]Est. Tokens[/dim]\n[bold]{overview['total_tokens']:,}[/bold]\n"
-            f"[dim]recorded[/dim]"
+            f"[dim]Tokens Saved[/dim]\n"
+            f"[bold]{overview.get('total_tokens_saved', 0):,} "
+            f"({overview.get('token_reduction_pct', 0.0):.1f}%)[/bold]\n"
+            f"[dim]hooks: {overview.get('hook_interceptions', 0)}[/dim]"
         )
 
         trend = overview.get("daily_trend") or []
+        top_comms = overview.get("top_communities") or []
+        comm_line = ""
+        if top_comms:
+            comm_str = ", ".join(f"c{c['community_id']} ({c['hits']})" for c in top_comms)
+            comm_line = f"\n\n[bold]Top Queried Communities[/bold]\n{comm_str}"
         if not trend:
             self.query_one("#trend-box", Static).update(
                 "[bold]Daily Activity[/bold]\n[dim]No metric events recorded yet.[/dim]"
+                + comm_line
             )
         else:
             max_cnt = max(int(t["total"]) for t in trend)
@@ -215,7 +223,7 @@ class MetricsDashboardApp(App[None]):
                     f"{t['day']}  {bar}  {t['total']:>4}  "
                     f"[dim](mcp {t['mcp']}, cli {t['cli']})[/dim]"
                 )
-            self.query_one("#trend-box", Static).update("\n".join(lines))
+            self.query_one("#trend-box", Static).update("\n".join(lines) + comm_line)
 
         q_table = self.query_one("#queries-table", DataTable)
         q_table.clear()

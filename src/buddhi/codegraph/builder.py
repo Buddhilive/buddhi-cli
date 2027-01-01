@@ -23,7 +23,7 @@ from buddhi.codegraph.models import (
 )
 from buddhi.codegraph.registry import register_project
 from buddhi.codegraph.store import CodeGraphStore
-from buddhi.core.hashing import blake2b_bytes
+from buddhi.core.hashing import xxh3_bytes
 from buddhi.core.paths import code_graph_db_path
 
 AUTO_REFRESH_MAX_DIRTY = 50
@@ -118,7 +118,7 @@ def detect_dirty_files(repo_root: Path | str, db_path: Path | None = None) -> di
             st = fpath.stat()
             if st.st_mtime_ns == prev.mtime_ns and st.st_size == prev.size_bytes:
                 continue
-            digest = blake2b_bytes(fpath.read_bytes())
+            digest = xxh3_bytes(fpath.read_bytes())
             if digest != prev.content_hash:
                 modified.append(rel)
         except OSError:
@@ -173,7 +173,7 @@ def build_code_graph(
                 if st.st_mtime_ns == prev.mtime_ns and st.st_size == prev.size_bytes:
                     unchanged_hashes[rel] = prev
                     continue
-                digest = blake2b_bytes(fpath.read_bytes())
+                digest = xxh3_bytes(fpath.read_bytes())
                 if digest == prev.content_hash:
                     unchanged_hashes[rel] = FileHashRecord(
                         file_path=rel,

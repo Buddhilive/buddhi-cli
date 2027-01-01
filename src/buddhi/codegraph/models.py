@@ -21,6 +21,10 @@ NODE_KINDS: frozenset[str] = frozenset(
         "enum",
         "type",
         "route",
+        "service",
+        "table",
+        "heading",
+        "config",
     }
 )
 
@@ -48,6 +52,7 @@ EDGE_KINDS: frozenset[str] = frozenset(
         "tests",
         "file_changes_with",
         "member_of",
+        "config_ref",
     }
 )
 

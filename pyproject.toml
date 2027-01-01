@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "buddhi-ai"
-version = "2.0.0"
-description = "Local-first skills, code graph, OKF memory, and TokenWise harness for coding agents"
+version = "3.0.0"
+description = "Local-first code graph, visual explorer, and token-saving engine for Antigravity"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
@@ -18,6 +18,8 @@ dependencies = [
     "tree-sitter>=0.24.0",
     "tree-sitter-language-pack>=0.6.0",
     "igraph>=0.11.0",
+    "numpy>=1.26.0",
+    "xxhash>=3.4.0",
 ]
 
 [project.optional-dependencies]

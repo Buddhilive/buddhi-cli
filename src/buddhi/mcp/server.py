@@ -1,4 +1,4 @@
-"""FastMCP StdIO server entrypoint (`buddhi-mcp`)."""
+"""FastMCP StdIO server entrypoint (`buddhi-mcp`) exposing 5 focused v3.0 tools."""
 
 from __future__ import annotations
 
@@ -11,9 +11,11 @@ from mcp.types import ToolAnnotations
 
 from buddhi.core.paths import resolve_repo_root
 from buddhi.mcp.tools_code import (
-    exec_buddhi_graph,
-    exec_buddhi_read,
-    exec_buddhi_search,
+    exec_buddhi_get_context,
+    exec_buddhi_graph_overview,
+    exec_buddhi_impact_analysis,
+    exec_buddhi_symbol_skeleton,
+    exec_buddhi_trace_path,
 )
 
 mcp = FastMCP("buddhi-ai")
@@ -33,81 +35,71 @@ def _active_root(cwd: str | None = None) -> str:
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
-def buddhi_graph(
-    action: str = "stats",
-    top_n: int = 10,
-    start: str | None = None,
-    target: str | None = None,
-    node_kinds: list[str] | None = None,
-    edge_kinds: list[str] | None = None,
-    max_depth: int = 3,
-    min_confidence: float = 0.5,
-    direction: str = "out",
-    token_budget: int = 1200,
-    base_ref: str | None = None,
-    incremental: bool = True,
-    project: str | None = None,
-    cwd: str | None = None,
-) -> str:
-    """Query or manage the per-repo code graph."""
-    return exec_buddhi_graph(
-        action=action,
-        top_n=top_n,
-        start=start,
-        target=target,
-        node_kinds=node_kinds,
-        edge_kinds=edge_kinds,
-        max_depth=max_depth,
-        min_confidence=min_confidence,
-        direction=direction,
-        token_budget=token_budget,
-        base_ref=base_ref,
-        incremental=incremental,
-        project=project,
-        cwd=cwd or _active_root(),
-        db_path=_STATE["db_path"],
-    )
-
-
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
-def buddhi_search(
+def buddhi_get_context(
     query: str,
-    top_n: int = 5,
-    mode: str = "graph",
-    k_hops: int = 2,
-    min_confidence: float = 0.5,
-    token_budget: int = 1200,
-    node_kinds: list[str] | None = None,
+    max_tokens: int = 4000,
+    steps: int = 6,
     cwd: str | None = None,
 ) -> str:
-    """Search via k-hop graph expansion (`mode='graph'`) or text fallback (`mode='text'`)."""
-    return exec_buddhi_search(
+    """Return a 3-tier token-budgeted context slice using SubgraphScorer diffusion."""
+    return exec_buddhi_get_context(
         query=query,
-        top_n=top_n,
-        mode=mode,
-        k_hops=k_hops,
-        min_confidence=min_confidence,
-        token_budget=token_budget,
-        node_kinds=node_kinds,
+        max_tokens=max_tokens,
+        steps=steps,
         cwd=cwd or _active_root(),
         db_path=_STATE["db_path"],
     )
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
-def buddhi_read(
-    path: str,
-    symbol: str | None = None,
-    start_line: int | None = None,
-    end_line: int | None = None,
+def buddhi_impact_analysis(
+    symbol: str,
+    depth: int = 2,
     cwd: str | None = None,
 ) -> str:
-    """Read a focused file slice or symbol range strictly inside the active repository."""
-    return exec_buddhi_read(
-        path=path,
+    """Return callers, affected tests, and blast radius for a symbol."""
+    return exec_buddhi_impact_analysis(
         symbol=symbol,
-        start_line=start_line,
-        end_line=end_line,
+        depth=depth,
+        cwd=cwd or _active_root(),
+        db_path=_STATE["db_path"],
+    )
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def buddhi_symbol_skeleton(
+    file_path: str,
+    cwd: str | None = None,
+) -> str:
+    """Return signatures/outline for a file without reading the full body."""
+    return exec_buddhi_symbol_skeleton(
+        file_path=file_path,
+        cwd=cwd or _active_root(),
+        db_path=_STATE["db_path"],
+    )
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def buddhi_trace_path(
+    src_symbol: str,
+    dst_symbol: str,
+    cwd: str | None = None,
+) -> str:
+    """Find the shortest dependency path between two symbols."""
+    return exec_buddhi_trace_path(
+        src_symbol=src_symbol,
+        dst_symbol=dst_symbol,
+        cwd=cwd or _active_root(),
+        db_path=_STATE["db_path"],
+    )
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def buddhi_graph_overview(
+    cwd: str | None = None,
+) -> str:
+    """Summarize Leiden communities, god nodes, and entry points."""
+    return exec_buddhi_graph_overview(
         cwd=cwd or _active_root(),
         db_path=_STATE["db_path"],
     )

@@ -19,10 +19,10 @@ runner = CliRunner()
 
 def test_extract_cli_command_tracks_operational_and_skips_metrics() -> None:
     assert _extract_cli_command(["init"]) == ("init", None)
-    assert _extract_cli_command(["generate"]) == ("generate", None)
+    assert _extract_cli_command(["sync"]) == ("sync", None)
+    assert _extract_cli_command(["query", "cmd_init"]) == ("query", None)
     assert _extract_cli_command(["doctor"]) == ("doctor", None)
     assert _extract_cli_command(["mcp", "--root", "."]) == ("mcp", None)
-    assert _extract_cli_command(["tokenwise", "report"]) == ("tokenwise", "report")
     # Excluded / removed
     assert _extract_cli_command([]) == (None, None)
     assert _extract_cli_command(["--version"]) == (None, None)
@@ -30,8 +30,8 @@ def test_extract_cli_command_tracks_operational_and_skips_metrics() -> None:
     assert _extract_cli_command(["init", "--help"]) == (None, None)
     assert _extract_cli_command(["metrics"]) == (None, None)
     assert _extract_cli_command(["metrics", "status"]) == (None, None)
-    assert _extract_cli_command(["capabilities", "list"]) == (None, None)
-    assert _extract_cli_command(["tui"]) == (None, None)
+    assert _extract_cli_command(["tokenwise", "report"]) == (None, None)
+    assert _extract_cli_command(["generate"]) == (None, None)
 
 
 def test_record_event_opt_out_and_missing_duckdb(

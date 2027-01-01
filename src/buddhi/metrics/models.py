@@ -1,4 +1,4 @@
-"""Data models for Buddhi DuckDB invocation metrics."""
+"""Data models for Buddhi DuckDB invocation and token-saving metrics."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def utc_now_iso() -> str:
 
 @dataclass(slots=True)
 class MetricEvent:
-    """One recorded MCP tool or CLI command invocation."""
+    """One recorded MCP tool, CLI command, or hook invocation."""
 
     source: str
     tool_or_cmd: str
@@ -40,6 +40,11 @@ class MetricEvent:
     status: str = "ok"
     error_code: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
+    scorer_backend: str | None = None
+    tokens_returned: int = 0
+    baseline_raw_tokens: int = 0
+    tokens_saved: int = 0
+    hook_type: str | None = None
     event_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     ts: str = field(default_factory=utc_now_iso)
 
@@ -63,6 +68,11 @@ class MetricEvent:
             "status": self.status,
             "error_code": self.error_code,
             "metadata_json": self.metadata_json,
+            "scorer_backend": self.scorer_backend,
+            "tokens_returned": self.tokens_returned,
+            "baseline_raw_tokens": self.baseline_raw_tokens,
+            "tokens_saved": self.tokens_saved,
+            "hook_type": self.hook_type,
         }
 
     @classmethod
@@ -78,6 +88,11 @@ class MetricEvent:
         else:
             parsed_meta = {}
 
+        est = int(data.get("est_tokens") or 0)
+        tok_ret = int(data.get("tokens_returned") or est)
+        base_tok = int(data.get("baseline_raw_tokens") or 0)
+        saved = int(data.get("tokens_saved") or max(0, base_tok - tok_ret))
+
         return cls(
             event_id=str(data.get("event_id") or uuid.uuid4().hex),
             ts=str(data.get("ts") or utc_now_iso()),
@@ -88,9 +103,16 @@ class MetricEvent:
             action=str(data["action"]) if data.get("action") is not None else None,
             query_text=str(data["query_text"]) if data.get("query_text") is not None else None,
             result_count=int(data.get("result_count") or 0),
-            est_tokens=int(data.get("est_tokens") or 0),
+            est_tokens=est,
             duration_ms=float(data.get("duration_ms") or 0.0),
             status=str(data.get("status") or "ok"),
             error_code=str(data["error_code"]) if data.get("error_code") is not None else None,
             metadata=parsed_meta,
+            scorer_backend=(
+                str(data["scorer_backend"]) if data.get("scorer_backend") is not None else None
+            ),
+            tokens_returned=tok_ret,
+            baseline_raw_tokens=base_tok,
+            tokens_saved=saved,
+            hook_type=str(data["hook_type"]) if data.get("hook_type") is not None else None,
         )

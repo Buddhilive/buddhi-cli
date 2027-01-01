@@ -57,6 +57,10 @@ LANGUAGE_BY_SUFFIX: dict[str, str] = {
     ".zsh": "bash",
     ".ps1": "powershell",
     ".sql": "sql",
+    ".yaml": "yaml",
+    ".yml": "yaml",
+    ".md": "markdown",
+    ".markdown": "markdown",
     ".vue": "vue",
     ".svelte": "svelte",
     ".astro": "astro",
@@ -105,7 +109,10 @@ IGNORED_DIRS: frozenset[str] = frozenset(
 
 
 def detect_language(path: Path) -> str | None:
-    """Return canonical language identifier for a source file path, or None."""
+    """Return canonical language identifier for a source or config file path, or None."""
+    name_low = path.name.casefold()
+    if name_low == "dockerfile" or name_low.startswith("dockerfile."):
+        return "dockerfile"
     return LANGUAGE_BY_SUFFIX.get(path.suffix.casefold())
 
 
