@@ -104,6 +104,7 @@ IGNORED_DIRS: frozenset[str] = frozenset(
         "out",
         "coverage",
         "vendor",
+        "temp",
     }
 )
 
