@@ -42,7 +42,7 @@ def buddhi_get_context(
     scorer: str = "auto",
     cwd: str | None = None,
 ) -> str:
-    """Return a 3-tier token-budgeted context slice using SubgraphScorer (auto|trm|diffusion)."""
+    """Return a 3-tier token-budgeted context slice (auto|hybrid|diffusion|trm)."""
     return exec_buddhi_get_context(
         query=query,
         max_tokens=max_tokens,

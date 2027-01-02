@@ -24,13 +24,15 @@ def query_command(
     scorer: str = typer.Option(
         "auto",
         "--scorer",
-        help="Subgraph scorer backend: auto, trm, or diffusion.",
+        help="Subgraph scorer backend: auto, hybrid, diffusion, or trm.",
     ),
     as_json: bool = typer.Option(False, "--json", help="Emit JSON payload."),
 ) -> None:
     """Query the SQLite code graph and return a 3-tier token-budgeted context slice."""
-    if scorer.strip().lower() not in {"auto", "trm", "diffusion", "trm_onnx"}:
-        raise typer.BadParameter("Expected one of: auto, trm, diffusion", param_hint="--scorer")
+    if scorer.strip().lower() not in {"auto", "hybrid", "diffusion", "trm", "trm_onnx"}:
+        raise typer.BadParameter(
+            "Expected one of: auto, hybrid, diffusion, trm", param_hint="--scorer"
+        )
     t0 = time.perf_counter_ns()
     repo_root = repo.expanduser().resolve() if repo is not None else resolve_repo_root()
     db_path = code_graph_db_path(repo_root)

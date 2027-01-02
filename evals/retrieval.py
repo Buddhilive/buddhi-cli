@@ -1,4 +1,4 @@
-"""Retrieval benchmark comparing Baseline, DiffusionScorer, and TRMScorer."""
+"""Retrieval benchmark comparing Baseline, DiffusionScorer, TRMScorer, and HybridScorer."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from typing import Any
 
 from buddhi.codegraph.builder import build_code_graph
 from buddhi.codegraph.languages import IGNORED_DIRS
-from buddhi.codegraph.scoring import DiffusionScorer, TRMScorer
+from buddhi.codegraph.scoring import DiffusionScorer, HybridScorer, TRMScorer
 from buddhi.codegraph.scoring.neighborhood import get_scored_context
 from buddhi.codegraph.store import CodeGraphStore
 from buddhi.core.paths import code_graph_db_path
@@ -192,11 +192,15 @@ def run_benchmark(
     store = CodeGraphStore(db_path)
 
     mode = (scorer_name or "all").strip().lower()
-    if mode not in {"all", "diffusion", "trm"}:
-        raise ValueError(f"Unknown scorer mode: {scorer_name!r} (expected 'all', 'diffusion', or 'trm')")
+    if mode not in {"all", "diffusion", "trm", "hybrid"}:
+        raise ValueError(
+            f"Unknown scorer mode: {scorer_name!r} "
+            "(expected 'all', 'diffusion', 'trm', or 'hybrid')"
+        )
 
     diffusion_scorer = DiffusionScorer() if mode in {"all", "diffusion"} else None
     trm_scorer = TRMScorer() if mode in {"all", "trm"} else None
+    hybrid_scorer = HybridScorer() if mode in {"all", "hybrid"} else None
 
     baselines: dict[str, dict[str, Any]] = {}
     for task in tasks:
@@ -228,6 +232,7 @@ def run_benchmark(
             },
             "buddhi": None,
             "trm": None,
+            "hybrid": None,
         }
         if diffusion_scorer is not None:
             row["buddhi"] = _eval_scorer(
@@ -236,6 +241,10 @@ def run_benchmark(
         if trm_scorer is not None:
             row["trm"] = _eval_scorer(
                 store, repo_root, tasks, baselines, budget=budget, scorer=trm_scorer
+            )
+        if hybrid_scorer is not None:
+            row["hybrid"] = _eval_scorer(
+                store, repo_root, tasks, baselines, budget=budget, scorer=hybrid_scorer
             )
         budget_rows.append(row)
 
@@ -259,7 +268,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--scorer",
         default="all",
-        choices=("all", "diffusion", "trm"),
+        choices=("all", "hybrid", "diffusion", "trm"),
         help="Scorer mode to evaluate.",
     )
     parser.add_argument(

@@ -85,6 +85,7 @@ class BudgetedSlicePacker:
         edges: list[dict[str, Any]],
         *,
         max_tokens: int = 4000,
+        min_nodes: int = 3,
     ) -> dict[str, Any]:
         budget = max(64, int(max_tokens))
         t1_budget = int(budget * 0.60)
@@ -101,6 +102,19 @@ class BudgetedSlicePacker:
                 edges_by_node.setdefault(src, []).append(f"{kind}:{tgt}")
 
         ranked = sorted(mask.scores.items(), key=lambda kv: kv[1], reverse=True)
+        eligible: list[tuple[str, float, dict[str, Any]]] = []
+        for nid, score in ranked:
+            meta = node_meta.get(nid)
+            if not meta:
+                continue
+            kind = str(meta.get("kind") or "")
+            if kind in {"project", "folder", "package"}:
+                continue
+            eligible.append((nid, float(score), meta))
+
+        top_score = eligible[0][1] if eligible else 0.0
+        min_prob = max(0.05, top_score * 0.10)
+
         tier1: list[str] = []
         tier2: list[str] = []
         tier3: list[str] = []
@@ -108,13 +122,10 @@ class BudgetedSlicePacker:
         matched_files: set[str] = set()
         selected_ids: list[str] = []
 
-        for nid, _score in ranked:
-            meta = node_meta.get(nid)
-            if not meta:
-                continue
+        for nid, score, meta in eligible:
+            if len(selected_ids) >= min_nodes and score < min_prob:
+                break
             kind = str(meta.get("kind") or "")
-            if kind in {"project", "folder", "package"}:
-                continue
             rel_path = str(meta.get("file_path") or "")
 
             # Tier 1: full source slice (skip huge 'file' nodes if symbol nodes exist)
